@@ -17,6 +17,7 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -24,16 +25,29 @@ import (
 // SQLite in WAL mode keeps state in these sidecar files next to the database.
 var sidecars = []string{"", "-wal", "-shm"}
 
-// Removes the database at path and its WAL/SHM sidecars. Returns the files
-// that were actually deleted; missing files are not an error.
+// File that relayd stores the server admin token in.
+const tokenFile = "admin-token"
+
+// The database and the files that belong to it along with its sidecars and the
+// server admin token file written next to it.
+func files(path string) []string {
+	paths := make([]string, 0, len(sidecars)+1)
+	for _, suffix := range sidecars {
+		paths = append(paths, path+suffix)
+	}
+	return append(paths, filepath.Join(filepath.Dir(path), tokenFile))
+}
+
+// Removes the database at path, its sidecars, and the server admin
+// token file beside it. Returns the files that were actually deleted; missing
+// files are not an error.
 func reset(path string) ([]string, error) {
 	if info, err := os.Stat(path); err == nil && info.IsDir() {
 		return nil, fmt.Errorf("%s is a directory, not a database", path)
 	}
 
 	var removed []string
-	for _, suffix := range sidecars {
-		p := path + suffix
+	for _, p := range files(path) {
 		if err := os.Remove(p); err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				continue

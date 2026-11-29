@@ -147,12 +147,19 @@ func main() {
 	}
 
 	// The server admin token lives in the same database. On first start
-	// one is made and printed; later starts stay quiet.
+	// one is made and printed, and kept in admin-token beside relay.db so
+	// the CLI can find it again after a restart.
 	server, err := store.NewSQLiteServer(reg.DB())
 	if err != nil {
 		log.Fatal(err)
 	}
-	if _, err := ensureAdminToken(context.Background(), server, output, *newAdminToken); err != nil {
+	if _, err := ensureAdminToken(
+		context.Background(),
+		server,
+		output,
+		*newAdminToken,
+		adminTokenPath("relay.db"),
+	); err != nil {
 		log.Fatal(err)
 	}
 	if *newAdminToken {

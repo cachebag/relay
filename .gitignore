@@ -1,6 +1,8 @@
 bin/
 *.db
 *.db-*
+# The server admin token relayd writes beside relay.db in its working directory.
+admin-token
 __pycache__/
 *.egg-info/
 .venv/
