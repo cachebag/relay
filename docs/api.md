@@ -165,13 +165,14 @@ Example response:
   {
     "id": "pool-id",
     "name": "test-pool",
-    "token": "",
     "created_at": "2026-09-19T12:00:00Z"
   }
 ]
 ```
 
-Pool tokens are not exposed by this endpoint.
+Pool tokens are not exposed by this endpoint: `POST /pools` is the only
+endpoint that returns a `token`, so the `token` field is absent from every
+pool in this list, exactly as it is in `GET /pools/self`.
 
 If no pools exist, the response is an empty JSON array:
 
