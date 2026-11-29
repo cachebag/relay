@@ -111,6 +111,51 @@ def running(name: str) -> int | None:
     return None
 
 
+def prepare(name: str) -> None:
+    """Create an empty log so the preceding writes only append."""
+    path = log_path(name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    os.close(fd)
+    if sys.platform != "win32":
+        path.chmod(0o600)
+
+
+def _stamp(log: Path, when: float) -> Path:
+    """Creates a backup name for the log, stamped with when it last saw
+    output. Two databases wiped in the same second get separate copies."""
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(when))
+    candidate = log.with_name(f"{log.stem}-{stamp}.log")
+    second = 2
+    while candidate.exists():
+        candidate = log.with_name(f"{log.stem}-{stamp}-{second}.log")
+        second += 1
+    return candidate
+
+
+def rotate(name: str) -> Path | None:
+    """Move the log aside and start an empty one in its place.
+
+    Returns the copy kept, or None when there was nothing to keep or if the
+    copy would not move. A log still held open by another process cannot be
+    renamed on Windows.
+    """
+    log = log_path(name)
+    try:
+        info = log.stat()
+    except OSError:
+        return None
+    if info.st_size == 0:
+        return None
+    backup = _stamp(log, info.st_mtime)
+    try:
+        log.replace(backup)
+    except OSError:
+        return None
+    prepare(name)
+    return backup
+
+
 def start(name: str, argv: list[str], env: dict | None = None) -> int:
     """Start argv detached, output to the log, cwd in the config dir."""
     profile.config_dir().mkdir(parents=True, exist_ok=True)

@@ -1,4 +1,5 @@
 import argparse
+import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -14,6 +15,7 @@ def cfg(tmp_path, monkeypatch):
     monkeypatch.setattr(profile, "config_dir", lambda: tmp_path / "relay")
     monkeypatch.setattr(services, "installed", lambda: False)
     (tmp_path / "relay").mkdir()
+    (tmp_path / "relay" / "relay.db").write_bytes(b"db")
     monkeypatch.setenv("RELAYD", str(tmp_path / "relayd"))
     monkeypatch.delenv("RELAY_ADMIN_TOKEN", raising=False)
     monkeypatch.delenv("TS_AUTHKEY", raising=False)
@@ -82,6 +84,47 @@ def test_start_saves_token_and_addresses(cfg, fake_relayd, capsys):
     assert argv[0].endswith("relayd") and argv[1:] == ["--port", "8080"]
     # pool create now needs no flag
     assert pool.server_admin_token(None) == "sat123"
+
+
+def test_start_moves_stale_log_aside_when_database_is_missing(
+    cfg, fake_relayd, capsys
+):
+    (cfg / "relay.db").unlink()
+    procs.log_path("relayd").write_text("server admin token: old-token\n")
+
+    scheduler.run_start(ns())
+
+    out = capsys.readouterr().out
+    current = procs.log_path("relayd").read_text()
+    assert "server admin token: sat123" in current
+    assert "old-token" not in current
+    assert profile.server()["admin_token"] == "sat123"
+    kept = sorted(cfg.glob("relayd-*.log"))
+    assert [log.read_text() for log in kept] == ["server admin token: old-token\n"]
+    assert str(kept[0]) in out
+
+
+def test_log_on_first_start_with_no_database(
+    cfg, fake_relayd, capsys
+):
+    (cfg / "relay.db").unlink()
+
+    scheduler.run_start(ns())
+
+    out = capsys.readouterr().out
+    assert list(cfg.glob("relayd-*.log")) == []
+    assert "previous log" not in out
+
+
+def test_start_preserves_log_with_present_database(cfg, fake_relayd, capsys):
+    procs.log_path("relayd").write_text("server admin token: old-token\n")
+
+    scheduler.run_start(ns())
+
+    out = capsys.readouterr().out
+    assert "old-token" in procs.log_path("relayd").read_text()
+    assert list(cfg.glob("relayd-*.log")) == []
+    assert "previous log" not in out
 
 
 def test_start_public_prompts_once_for_the_authkey(
@@ -317,6 +360,77 @@ def test_service_lifecycle_saves_settings_and_keeps_registration(
     scheduler.run_stop(ns(service=True))
     assert "service stopped and removed" in capsys.readouterr().out
     assert not service["installed"]
+
+
+def test_service_start_rotates_log_and_keeps_position(
+    cfg, monkeypatch, capsys
+):
+    binary = cfg / "relayd"
+    binary.write_text("fake binary")
+    monkeypatch.setenv("RELAYD", str(binary))
+    monkeypatch.setattr(procs, "running", lambda name: None)
+    (cfg / "relay.db").unlink()
+    (cfg / "relayd-service.json").write_text(
+        json.dumps(
+            {
+                "platform": services._platform(),
+                "argv": ["relayd", "--port", "8080"],
+                "log_offset": 4000,
+            }
+        )
+    )
+    procs.log_path("relayd").write_text("x" * 4000 + "server admin token: old-token\n")
+    service = {"state": "inactive"}
+
+    def start():
+        service["state"] = "active"
+        with procs.log_path("relayd").open("a") as log:
+            log.write("relayd listening on :8080\nserver admin token: new-token\n")
+
+    monkeypatch.setattr(services, "installed", lambda: True)
+    monkeypatch.setattr(services, "state", lambda: service["state"])
+    monkeypatch.setattr(services, "start", start)
+
+    scheduler.run_start(ns(service=True))
+
+    out = capsys.readouterr().out
+    assert "old-token" not in procs.log_path("relayd").read_text()
+    assert list(cfg.glob("relayd-*.log")) != []
+    # The new token is only read if status looks from the start of the new log
+    assert profile.server()["admin_token"] == "new-token"
+    assert services.log_offset() == 0
+    assert "previous log" in out
+
+
+def test_service_install_rotates_stale_log(cfg, monkeypatch, capsys):
+    binary = cfg / "relayd"
+    binary.write_text("fake binary")
+    monkeypatch.setenv("RELAYD", str(binary))
+    monkeypatch.setattr(procs, "running", lambda name: None)
+    (cfg / "relay.db").unlink()
+    procs.log_path("relayd").write_text("server admin token: old-token\n")
+    service = {"state": "inactive"}
+    at_install = {}
+
+    def install(argv, key):
+        at_install["log"] = procs.log_path("relayd").read_text()
+        service["state"] = "active"
+        with procs.log_path("relayd").open("a") as log:
+            log.write("relayd listening on :8080\nserver admin token: new-token\n")
+
+    monkeypatch.setattr(services, "state", lambda: service["state"])
+    monkeypatch.setattr(services, "install", install)
+    monkeypatch.setattr(services, "configuration", lambda: ["relayd", "--port", "8080"])
+    monkeypatch.setattr(services, "token_was_captured", lambda token: False)
+    monkeypatch.setattr(services, "remember_captured_token", lambda token: None)
+
+    scheduler.run_start(ns(service=True, port=8080))
+
+    out = capsys.readouterr().out
+    assert at_install["log"] == "", "relayd started on the log that was kept"
+    assert "old-token" not in procs.log_path("relayd").read_text()
+    assert profile.server()["admin_token"] == "new-token"
+    assert "previous log" in out
 
 
 def test_service_install_refuses_a_manual_scheduler(cfg, monkeypatch):
