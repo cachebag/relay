@@ -15,6 +15,11 @@ relay scheduler start      # runs relayd in the background on :8080
 
 `start` keeps the server admin token that `relayd` prints on first start, so `relay pool create` and the dashboard use it without being asked. `relay scheduler status` shows the address and whether it's running, `relay scheduler stop` stops it, and the log is `relayd.log` in your relay config folder. Add `--public` for an address that works from any network; see [TAILSCALE.md](TAILSCALE.md).
 
+Delete `relay.db` and start the scheduler again and create a new scheduler: a new database, a
+new server admin token, and a new `relayd.log`. The log of the database you
+deleted is kept beside it as `relayd-<when>.log`, so the log in place only ever
+holds the token that works. Nothing is deleted; remove the copies you don't want.
+
 Or run `relayd` by hand:
 
 ```sh
@@ -85,10 +90,12 @@ the error names the registration file and explains how to unload and remove
 it before reinstalling. Follow those instructions only for your own Relay
 service.
 
-Service registration or saved settings contain the Tailscale key; the log
-can contain the initial admin token. Keep the service configuration, Relay
-config directory, and logs private. The service cannot run while the machine
-is asleep, powered off, or waiting for an encrypted disk to be unlocked.
+Service registration or saved settings contain the Tailscale key; a log can
+contain the admin token of the database it was written against, and the
+`relayd-<when>.log` copies kept in the config folder hold the tokens of
+databases that are gone. Keep the service configuration, Relay config directory,
+and logs private. The service cannot run while the machine is asleep, powered
+off, or waiting for an encrypted disk to be unlocked.
 Check `relay scheduler status` and the log if the public address doesn't
 answer; network or Tailscale setup failures are retried.
 

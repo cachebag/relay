@@ -103,6 +103,23 @@ def after(line: str | None, prefix: str) -> str:
     return line.split(prefix, 1)[1].strip() if line else ""
 
 
+def database_path() -> Path:
+    """Path to the database relayd opens."""
+    return profile.config_dir() / "relay.db"
+
+
+def start_fresh_log() -> Path | None:
+    """Clears relayd.log when relay.db does not exist.
+
+    The old log is still kept beside the new one, stamped with
+    when it last saw output, and relayd.log starts empty. Returns the copy
+    kept, or `None` if relay.db is in place.
+    """
+    if database_path().exists():
+        return None
+    return procs.rotate(NAME)
+
+
 def run_start(args) -> None:
     try:
         managed = services.installed()
@@ -131,6 +148,8 @@ def run_start(args) -> None:
         binary = binaries.find(NAME)
     except binaries.MissingBinary as exc:
         raise SystemExit(f"relay scheduler: {exc}")
+
+    rotated = start_fresh_log()
 
     argv = [str(binary), "--port", str(args.port)]
     env = dict(os.environ)
@@ -199,6 +218,8 @@ def run_start(args) -> None:
             "  server admin token: not seen in the log; pass --admin-token to relay pool create"
         )
     print(f"  log: {procs.log_path(NAME)}")
+    if rotated is not None:
+        print(f"  previous log:    {rotated}")
     if not want_all_found(found, want):
         print("  (relayd is still starting; relay scheduler status shows the rest)")
 
@@ -232,6 +253,7 @@ def start_service(args, existing: bool) -> None:
     start_at = (
         procs.log_path(NAME).stat().st_size if procs.log_path(NAME).exists() else 0
     )
+    rotated = None
     if existing:
         argv = services.configuration()
         saved = {
@@ -251,6 +273,10 @@ def start_service(args, existing: bool) -> None:
             print("relayd service is already running with its saved configuration")
             run_status(args)
             return
+        rotated = start_fresh_log()
+        if rotated is not None:
+            start_at = 0
+            services.reset_log_offset()
         services.start()
         print("starting relayd service with its saved configuration")
     else:
@@ -269,6 +295,9 @@ def start_service(args, existing: bool) -> None:
             argv += ["--public", "--name", args.name]
             key = authkey()
             profile.save_server(ts_authkey=key)
+        rotated = start_fresh_log()
+        if rotated is not None:
+            start_at = 0
         services.install(argv, key)
         print("relayd service installed and starting")
 
@@ -322,6 +351,8 @@ def start_service(args, existing: bool) -> None:
     if not want_all_found(found, want):
         print("  service is still starting or retrying; check relay scheduler status")
     print(f"  log: {procs.log_path(NAME)}")
+    if rotated is not None:
+        print(f"  previous log:    {rotated}")
 
 
 def capture_service_output(start_at: int | None = None) -> None:
@@ -549,7 +580,7 @@ def run_restore(args) -> None:
     if not source.is_file():
         raise SystemExit(f"relay scheduler restore: {args.file} is not a file")
 
-    dest = profile.config_dir() / "relay.db"
+    dest = database_path()
     if source.resolve() == dest.resolve():
         raise SystemExit(
             "relay scheduler restore: source and relay.db are the same file"

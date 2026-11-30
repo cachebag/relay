@@ -9,6 +9,16 @@ without a pull request link their commit instead.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`relayd.log` starts over when `relay.db` is gone.** The same log was opened
+  for appending for each database, so deleting a database left an old server admin
+  token at the top of `relayd.log`, above the new one and easy to mistake for it.
+  `relay scheduler start`, including `--service`, now keeps the old log
+  beside the new one as `relayd-<when>.log` and starts `relayd.log` empty,
+  so the log in place holds only the token that works. The position the
+  startup service reads its token from also moves with the log.
+  ([#200](https://github.com/cachebag/relay/issues/200))
 ### Added
 
 - **`relay-agent uninstall`** removes everything the agent put on the

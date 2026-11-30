@@ -317,15 +317,6 @@ def _windows_xml(argv: list[str], owner: str) -> bytes:
     return ET.tostring(task, encoding="utf-16", xml_declaration=True)
 
 
-def _prepare_log() -> None:
-    path = procs.log_path(NAME)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-    os.close(fd)
-    if _platform() != "win32":
-        path.chmod(0o600)
-
-
 def install(argv: list[str], key: str | None) -> None:
     platform = _platform()
     if installed():
@@ -339,7 +330,7 @@ def install(argv: list[str], key: str | None) -> None:
             f"existing task is not managed by this Relay profile: {_task_name()}; "
             f"to remove it, end it in Task Scheduler and delete task {_task_name()}"
         )
-    _prepare_log()
+    procs.prepare(NAME)
     log_offset = procs.log_path(NAME).stat().st_size
     env = _environment(key)
     metadata = json.dumps(
@@ -542,6 +533,20 @@ def token_was_captured(token: str) -> bool:
 def remember_captured_token(token: str) -> None:
     data = _metadata()
     data["admin_token_digest"] = hashlib.sha256(token.encode()).hexdigest()
+    _save_metadata(data)
+
+
+def reset_log_offset() -> None:
+    """Point the saved log position at the start of the log.
+
+    `relay scheduler start` moves the stale log aside when relay.db is gone, so
+    the new log begins at zero."""
+    data = _metadata()
+    data["log_offset"] = 0
+    _save_metadata(data)
+
+
+def _save_metadata(data: dict) -> None:
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(dir=_marker().parent, delete=False) as file:
