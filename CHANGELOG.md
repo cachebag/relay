@@ -19,6 +19,11 @@ without a pull request link their commit instead.
   if the log doesn't have one either it says to run
   `relayd --new-admin-token`. A saved token is never replaced.
   ([#203](https://github.com/cachebag/relay/issues/203))
+- **Jobs submitted in the same second keep their order.** The database
+  stores `created_at` in whole seconds and broke ties by the random job ID,
+  so a submitter's second job could run before their first. Ties now go to
+  the job submitted first, including after relayd restarts, and a queued
+  job's `position` follows the same order.
 - **`relayd.log` starts over when `relay.db` is gone.** The same log was opened
   for appending for each database, so deleting a database left an old server admin
   token at the top of `relayd.log`, above the new one and easy to mistake for it.
