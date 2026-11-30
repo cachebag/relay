@@ -22,13 +22,13 @@ UT-020,Omar Almasri,Not run,11/21/2026,v0.3.4,"Results were unambigious, need to
 UT-021,Omar Almasri,Pass,11/21/2026,v0.3.4,
 UT-022,Omar Almasri,Pass,11/21/2026,v0.3.4,
 UT-023,Omar Almasri,Pass,11/21/2026,v0.3.4,
-UT-024,Akrm Al-Hakimi,Not run,,,
-UT-025,Akrm Al-Hakimi,Not run,,,
-UT-026,Akrm Al-Hakimi,Not run,,,
-UT-027,Akrm Al-Hakimi,Not run,,,
-UT-028,Akrm Al-Hakimi,Not run,,,
-UT-029,Akrm Al-Hakimi,Not run,,,
-UT-030,Akrm Al-Hakimi,Not run,,,
+UT-024,Akrm Al-Hakimi,Pass,2026-11-22,v0.3.4,"100 jobs accepted and stored per round over 2 rounds; offline recovery, stale result 409 and attempt limit all as expected"
+UT-025,Akrm Al-Hakimi,Pass,2026-11-22,v0.3.4,"Sandboxed jobs cannot read or write home, CLI config or other job folders, and have no network. One write exits 0 but the host file is unchanged"
+UT-026,Akrm Al-Hakimi,Pass,2026-11-22,v0.3.4,Sandbox fallback reported on the node; job stopped at its deadline
+UT-027,Akrm Al-Hakimi,Pass,2026-11-22,v0.3.4,Higher-credit member's jobs placed first
+UT-028,Akrm Al-Hakimi,Pass,2026-11-22,v0.3.4,Equal-credit jobs ran in submission order
+UT-029,Akrm Al-Hakimi,Pass,2026-11-22,v0.3.4,"Tokens random, stored hashed, kept out of logs"
+UT-030,Akrm Al-Hakimi,Pass,2026-11-22,v0.3.4,Every invalid submission rejected and nothing saved
 IT-001,Rylan van de Wetering,Pass,11/18/2026,0.3.4,
 IT-002,Rylan van de Wetering,Pass,11/18/2026,0.3.4,
 IT-003,Rylan van de Wetering,Pass,11/18/2026,0.3.4,
@@ -52,20 +52,20 @@ IT-020,Rylan van de Wetering,Pass,11/20/2026,0.3.4,
 IT-021,Rylan van de Wetering,Pass,11/20/2026,0.3.4,
 IT-022,Rylan van de Wetering,Pass,11/20/2026,0.3.4,
 IT-023,Rylan van de Wetering,Pass,11/20/2026,0.3.4,
-IT-024,Akrm Al-Hakimi,Not run,,,
-IT-025,Akrm Al-Hakimi,Not run,,,
-IT-026,Akrm Al-Hakimi,Not run,,,
-IT-027,Akrm Al-Hakimi,Not run,,,
-IT-028,Akrm Al-Hakimi,Not run,,,
-IT-029,Akrm Al-Hakimi,Not run,,,
-IT-030,Akrm Al-Hakimi,Not run,,,
-ST-001,Akrm Al-Hakimi,Not run,,,
-ST-002,Akrm Al-Hakimi,Not run,,,
-ST-003,Akrm Al-Hakimi,Not run,,,
-ST-004,Akrm Al-Hakimi,Not run,,,
-ST-005,Akrm Al-Hakimi,Not run,,,
-ST-006,Akrm Al-Hakimi,Not run,,,
-ST-007,Akrm Al-Hakimi,Not run,,,
+IT-024,Akrm Al-Hakimi,Pass,2026-11-22,v0.3.4,Scheduler and agents stayed healthy after each bad input
+IT-025,Akrm Al-Hakimi,Fail,2026-11-22,v0.3.4,relay-agent leave reported success but the node stayed in the pool: https://github.com/cachebag/relay/issues/194. Admin removal and retained history worked
+IT-026,Akrm Al-Hakimi,Pass,2026-11-22,v0.3.4,"Databases from all 14 releases v0.1.0-beta to v0.3.3 opened, read back and ran a new job; originals unchanged"
+IT-027,Akrm Al-Hakimi,Pass,2026-11-22,v0.3.4,Jobs reconciled after random agent kills with no lost or duplicate results
+IT-028,Akrm Al-Hakimi,Pass,2026-11-22,v0.3.4,Buffered result accepted once after restart; lost-node requeue held until the 30s grace window ended
+IT-029,Akrm Al-Hakimi,Pass,2026-11-22,v0.3.4,Events written with timestamps to relayd.log and the agent log
+IT-030,Akrm Al-Hakimi,Pass,2026-11-22,v0.3.4,Flag beats environment beats saved login beats default
+ST-001,Akrm Al-Hakimi,Pass,2026-11-22,v0.3.4,"Submit, run, logs and inspect worked on a deployed scheduler and agent, for both success and failure"
+ST-002,Akrm Al-Hakimi,Pass,2026-11-22,v0.3.4,Two pools on one scheduler stayed isolated; cross-pool access denied
+ST-003,Akrm Al-Hakimi,Pass,2026-11-22,v0.3.4,"OS-filtered batch drained on Linux nodes; Windows job waited for a Windows node then ran. No macOS host to test the darwin job, which stayed queued as expected"
+ST-004,Akrm Al-Hakimi,Pass,2026-11-22,v0.3.4,"Job recovered on another machine after the contributor was killed, 3 of 3 runs"
+ST-005,Akrm Al-Hakimi,Pass,2026-11-22,v0.3.4,Scheduler restart kept active jobs and saved state
+ST-006,Akrm Al-Hakimi,Pass,2026-11-22,v0.3.4,Completed result recovered after a reporting outage and agent restart
+ST-007,Akrm Al-Hakimi,Pass,2026-11-22,v0.3.4,Revoked join token rejected; access restored with the new token
 ST-008,Akrm Al-Hakimi,Not run,,,
 ST-009,Abdoul Bah,Pass,11/18/2026,v0.3.4,"All commands under 2s on Arch Linux over LAN address: login 0.24s, nodes 0.24s, jobs 0.24s, status 0.24s, fetch 0.24s, submit 0.37s, pool create 0.37s. dash and submit --wait excluded per NFR-P5"
 ST-010,Abdoul Bah,Pass,11/18/2026,v0.3.4,"One-command install with no admin rights on Linux (Arch), Windows and macOS; relay, relayd and relay-agent report 0.3.4 on each"
