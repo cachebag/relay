@@ -9,8 +9,46 @@ without a pull request link their commit instead.
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-11-29
+
+### Added
+
+- **`relay pool delete <name-or-id>`** deletes a pool that has no machines
+  and no unfinished jobs, so an unused pool no longer means deleting
+  `relay.db`. It needs the server admin token and calls the new
+  `DELETE /pools/{id}`, which answers `409` for a pool that isn't empty.
+  ([#202](https://github.com/cachebag/relay/issues/202))
+- **`relay-agent uninstall`** removes everything the agent put on the
+  machine (FR-29), optionally leaving the pool first, and lists what it
+  removed. ([#196](https://github.com/cachebag/relay/issues/196))
+- **Sandboxed jobs are capped in CPU and memory.** Each job gets half the
+  node's CPUs and half its memory by default, set with `--job-cpus` and
+  `--job-memory-mb` (`-1` turns a cap off). Memory is a systemd user scope
+  where that works and `prlimit` otherwise, and CPUs are pinned with
+  `taskset`. The agent logs which caps are on when it starts.
+  ([#195](https://github.com/cachebag/relay/issues/195))
+- **An MIT license.**
+
 ### Fixed
 
+- **`relay-agent leave` removes this machine's node.** It built a new
+  random node ID instead of using the saved one, so the scheduler had no
+  such node, the 404 was read as success, and the machine stayed in
+  `relay nodes` after "left the pool". It now uses the saved ID, and a
+  node the scheduler doesn't have is reported and exits 1.
+  ([#194](https://github.com/cachebag/relay/issues/194))
+- **The scheduler no longer slows down as finished jobs pile up.** The
+  scheduler and agents loaded every stored job, output included, on every
+  tick. They now read only active jobs, the dashboard reads its own pool
+  without output, and the job tables are indexed.
+  ([#193](https://github.com/cachebag/relay/issues/193))
+- **`relay status` on an unknown job prints a message, not a traceback.**
+  ([#199](https://github.com/cachebag/relay/issues/199))
+- **`relay-agent` exits 0 after an admin removes it from the pool.** The
+  removal is intentional, but the agent exited 1 like an error. A rejected
+  token still exits 1.
+- **`relay login` without a join token says a token is required.** It sent
+  an empty bearer header and failed with `Illegal header value b'Bearer '`.
 - **Every command explains a rotated join token.** After a rotation only
   `relay nodes` said the token was rotated and how to get a new invite.
   `relay jobs`, `credits`, `status`, `logs` and `fetch` printed a traceback
@@ -84,20 +122,6 @@ without a pull request link their commit instead.
   so a token piped in on Windows was never read and the command hung, and
   an empty stdin ended in a traceback. Without a terminal they now read one
   line from stdin, and exit with a message when there is nothing to read.
-
-### Added
-
-- **`relay pool delete <name-or-id>`** deletes a pool that has no machines
-  and no unfinished jobs, so an unused pool no longer means deleting
-  `relay.db`. It needs the server admin token and calls the new
-  `DELETE /pools/{id}`, which answers `409` for a pool that isn't empty.
-  ([#202](https://github.com/cachebag/relay/issues/202))
-- **`relay-agent uninstall`** removes everything the agent put on the
-  machine (FR-29), optionally leaving the pool first, and lists what it
-  removed. ([#196](https://github.com/cachebag/relay/issues/196))
-
-### Fixed
-
 - `relay-agent` refuses a word it doesn't know instead of ignoring it and
   starting the agent, so `relay-agent uninstall` on an older habit no
   longer contributes the machine. ([#196](https://github.com/cachebag/relay/issues/196))
@@ -815,7 +839,8 @@ First release, published as the `v0.1.0-beta` pre-release. `v0.1.0` and
   ([#35](https://github.com/cachebag/relay/pull/35); this release was tagged
   from that PR's branch before it merged.)
 
-[Unreleased]: https://github.com/cachebag/relay/compare/v0.3.4...HEAD
+[Unreleased]: https://github.com/cachebag/relay/compare/v0.3.5...HEAD
+[0.3.5]: https://github.com/cachebag/relay/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/cachebag/relay/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/cachebag/relay/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/cachebag/relay/compare/v0.3.1...v0.3.2
