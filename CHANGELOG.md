@@ -41,6 +41,11 @@ without a pull request link their commit instead.
   same console, so stopping an agent started from another terminal failed
   with `[WinError 87] The parameter is incorrect` and left it running. It
   now falls back to ending the process when Ctrl+Break can't be delivered.
+- **A sandboxed job can no longer write outside its folder and `/tmp`.**
+  The folders bubblewrap made on the way to the job's folder, such as
+  `/home/<user>`, were writable, so `echo x > /home/<user>/file` exited 0
+  even though nothing reached the host. The sandbox root is now read-only,
+  so such writes fail.
 ### Added
 
 - **`relay pool delete <name-or-id>`** deletes a pool that has no machines
