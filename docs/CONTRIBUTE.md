@@ -116,6 +116,9 @@ $env:RELAY_POOL_TOKEN="<pool token>"
 
 > Use `curl.exe`, not `curl`: in Windows PowerShell, `curl` is an alias for a different command.
 
+> [!NOTE]
+> `relay submit -- cmd /c …` reaches the node as `cmd C:/ …`, because Git Bash turns `/c` into a path before `relay` runs. Submit those jobs from PowerShell, or double the slash (`//c`). See [SUBMIT.md](SUBMIT.md#run-a-job).
+
 ## Where jobs run
 
 Each job runs in its own empty folder under your user cache directory (`~/.cache` on Linux, `~/Library/Caches` on macOS, `%LocalAppData%` on Windows). A manually started agent uses `relay/jobs/<job id>`; `relay contribute` uses `relay/agents/<pool id>/jobs/<job id>` so different pools cannot remove each other's work. The machine's `relay/node-id` remains shared. `HOME` and the temp folder point inside the job folder, which is deleted once the result is reported. Any folders left by a crash are cleaned up when that pool's agent next starts. Jobs still run as your user, so this keeps their files tidy but doesn't stop a job reading yours.
