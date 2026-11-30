@@ -164,8 +164,11 @@ def run_create(args) -> None:
             )
     print(f"pool id:    {p['id']}")
     print(f"join token: {p['token']}")
-    print(f"admin token: {p['admin_token']}")
-    print("warning: the admin token is shown only once. Save it now.")
+    if "admin_token" in p:
+        print(f"admin token: {p['admin_token']}")
+        print("warning: the admin token is shown only once. Save it now.")
+    else:
+        print("note: this scheduler didn't return a pool admin token.")
     print()
     print("share the token with contributors; they run:")
     print_agent_invite(scheduler, p["token"], p.get("public_url") or "")

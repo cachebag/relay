@@ -67,6 +67,24 @@ def test_create_prints_real_agent_command(monkeypatch, capsys):
     assert "admin token: at" in out
 
 
+def test_create_against_old_scheduler_without_admin_token(monkeypatch, capsys):
+    """A scheduler from before pool admin tokens still gets a usable invite."""
+
+    def handler(req):
+        return httpx.Response(201, json={"id": "p1", "name": "lab", "token": "jt"})
+
+    monkeypatch.setattr(pool.httpx, "Client", lambda **kw: mock_client(handler))
+    pool.run_create(
+        argparse.Namespace(scheduler="http://test", name="lab", admin_token="sat")
+    )
+    out = capsys.readouterr().out
+    assert "pool id:    p1" in out
+    assert "join token: jt" in out
+    assert "admin token:" not in out
+    assert "note: this scheduler didn't return a pool admin token." in out
+    assert "relay-agent --scheduler http://test --pool-token jt" in out
+
+
 def test_create_returns_pool():
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.method == "POST"

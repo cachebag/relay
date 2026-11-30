@@ -106,7 +106,7 @@ answer; network or Tailscale setup failures are retried.
 relay pool create my-pool --admin-token <server admin token>
 ```
 
-This prints the pool's join token, which you send to contributors and submitters, and the pool's admin token, which only you keep. Instead of `--admin-token` you can set `RELAY_ADMIN_TOKEN`.
+This prints the pool's join token, which you send to contributors and submitters, and the pool's admin token, which only you keep. A scheduler from before pool admin tokens sends no admin token, and `relay pool create` says so instead. Instead of `--admin-token` you can set `RELAY_ADMIN_TOKEN`.
 
 If you create a pool using a scheduler on your own machine (for example,
 `http://localhost:8080`), Relay prints an invitation like this:

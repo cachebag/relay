@@ -63,6 +63,10 @@ without a pull request link their commit instead.
   said the machine's unfinished jobs were requeued even when it had none.
   The scheduler doesn't say how many there were, so `relay node remove` and
   the dashboard now say any unfinished jobs it had went back.
+- **`relay pool create` works against an older scheduler.** A scheduler from
+  before pool admin tokens sends none, and `relay pool create` crashed with
+  `KeyError: 'admin_token'` after printing the join token. It now prints the
+  rest of the invite and notes that no pool admin token came back.
 ### Added
 
 - **`relay pool delete <name-or-id>`** deletes a pool that has no machines
