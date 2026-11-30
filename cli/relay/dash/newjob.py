@@ -187,7 +187,9 @@ class NewJobModal(ModalScreen[dict | None]):
             yield Static("NEW JOB", classes="title")
             yield Static(
                 "Send a folder or one script with the job. Whatever it writes "
-                "to out/ comes back with the result.",
+                "to out/ comes back with the result. Arguments are split like a "
+                "shell command line, not passed through one: write Windows "
+                "paths with / or in single quotes.",
                 classes="hint",
             )
             yield Static("folder or script", classes="label")

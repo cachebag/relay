@@ -1,3 +1,4 @@
+import sys
 from datetime import UTC, datetime
 from math import ceil
 
@@ -104,7 +105,16 @@ def time_left(job: dict, now: datetime | None = None) -> str | None:
 
 def run(args) -> None:
     prof = profile.require_login()
-    j = fetch(args.scheduler, args.job_id, prof["pool_token"])
+    try:
+        j = fetch(args.scheduler, args.job_id, prof["pool_token"])
+    except httpx.HTTPStatusError as exc:
+        # A job ID that doesn't exist and a job in another pool both come back
+        # 404, and both mean the same thing to whoever typed the ID. Say it the
+        # way relay logs does instead of raising a traceback at them.
+        if exc.response.status_code != 404:
+            raise
+        print("no such job", file=sys.stderr)
+        sys.exit(1)
 
     node = j["node_id"] or "-"
     attempts = j.get("attempts", 0)
@@ -122,11 +132,13 @@ def run(args) -> None:
     if requires(j):
         state += f" (requires {requires(j)})"
     if j["status"] == "queued" and "position" in j:
-        state += f" ({j['position']} ahead)"
+        state += f" ({j['position']} queued ahead)"
+
+    exit_code = f"exit={j['exit_code']}  " if "exit_code" in j else ""
 
     # Every job shows its limit; only running jobs show a countdown.
     print(
-        f"{j['id']}  {state:<9} node={node}  attempts={attempts}  "
+        f"{j['id']}  {state:<9} node={node}  attempts={attempts}  {exit_code}"
         f"limit={time_limit(j)}  "
         f"{'left=' + (remaining or '-') + '  ' if j['status'] == 'running' else ''}"
         f"{timing}{describe(j)}"

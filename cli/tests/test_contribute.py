@@ -225,6 +225,40 @@ def test_stop_signals_the_tracked_process(cfg, monkeypatch):
     assert not (cfg / "relay-agent.p1.state.json").exists()
 
 
+def test_windows_stop_falls_back_when_ctrl_break_is_refused(cfg, monkeypatch):
+    tracked_agent(cfg)
+    monkeypatch.setattr(contribution.sys, "platform", "win32")
+    monkeypatch.setattr(signal, "CTRL_BREAK_EVENT", 1, raising=False)
+    signals = []
+
+    def fake_kill(pid, sig):
+        signals.append((pid, sig))
+        if sig == signal.CTRL_BREAK_EVENT:
+            raise OSError(22, "[WinError 87] The parameter is incorrect")
+
+    monkeypatch.setattr(contribution, "_pid_alive", lambda pid: len(signals) < 2)
+    monkeypatch.setattr(contribution.os, "kill", fake_kill)
+
+    contribution.stop("p1")
+
+    assert signals == [(4321, signal.CTRL_BREAK_EVENT), (4321, signal.SIGTERM)]
+    assert not (cfg / "relay-agent.p1.pid").exists()
+
+
+def test_windows_stop_uses_ctrl_break_when_it_is_delivered(cfg, monkeypatch):
+    tracked_agent(cfg)
+    monkeypatch.setattr(contribution.sys, "platform", "win32")
+    monkeypatch.setattr(signal, "CTRL_BREAK_EVENT", 1, raising=False)
+    signals = []
+
+    monkeypatch.setattr(contribution, "_pid_alive", lambda pid: not signals)
+    monkeypatch.setattr(contribution.os, "kill", lambda pid, sig: signals.append(sig))
+
+    contribution.stop("p1")
+
+    assert signals == [signal.CTRL_BREAK_EVENT]
+
+
 @pytest.mark.parametrize(
     ("legacy", "log_name"),
     [(False, "relay-agent.p1.log"), (True, "relay-agent.log")],

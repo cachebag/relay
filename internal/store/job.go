@@ -95,12 +95,15 @@ type Job struct {
 // Implementations must hold to what the shared test in jobstore_test.go checks:
 //   - Create returns ErrExists if the ID is already taken.
 //   - Get and Update return ErrNotFound for an unknown ID.
-//   - List returns a stable ordering, oldest first.
+//   - List returns a stable ordering, oldest first, with jobs created at the
+//     same time in the order they were created.
 //   - Stored jobs are independent of the caller's Job value, so mutating a
 //     Command slice after the call can't reach into the store.
 type JobStore interface {
 	Create(ctx context.Context, j Job) error
 	Get(ctx context.Context, id string) (Job, error)
 	List(ctx context.Context) ([]Job, error)
+	ListActive(ctx context.Context) ([]Job, error)
+	ListPool(ctx context.Context, poolID string) ([]Job, error)
 	Update(ctx context.Context, j Job) error
 }

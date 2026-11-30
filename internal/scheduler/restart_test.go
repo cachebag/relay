@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -224,4 +225,54 @@ func TestStartupGracePeriodStillAssignsQueuedJobs(t *testing.T) {
 		t.Errorf("expected immediate assignment, got status=%s node=%s attempts=%d",
 			got.Status, got.NodeID, got.Attempts)
 	}
+}
+
+// Two jobs from one submitter in the same second keep submission order
+// across a restart, even when the later job's ID sorts first.
+func TestRestartKeepsSameSecondJobOrder(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "relay.db")
+	created := time.Now().UTC().Truncate(time.Second)
+
+	db, err := store.NewSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := store.NewSQLiteJobs(db.DB())
+	if err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	for _, id := range []string{"z-first", "a-second"} {
+		j := store.Job{ID: id, PoolID: "pool-a", Submitter: "akrm", Status: store.JobQueued, CreatedAt: created}
+		if err := jobs.Create(ctx, j); err != nil {
+			db.Close()
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err = store.NewSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	jobs, err = store.NewSQLiteJobs(db.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now()
+	if err := db.Upsert(ctx, store.Node{ID: "node-a", PoolID: "pool-a", LastSeen: now}); err != nil {
+		t.Fatal(err)
+	}
+	s := New(db, jobs, nil, &priorityLedger{})
+	if err := s.Tick(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+
+	checkPlacement(t, jobs, "z-first", "node-a")
+	checkPlacement(t, jobs, "a-second", "")
 }

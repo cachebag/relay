@@ -64,5 +64,5 @@ def run_remove(args) -> None:
         raise SystemExit(f"removal failed: {code} {e.response.text.strip()}")
 
     print(f"removed machine {args.node_id} from pool {pool_id}")
-    print("its unfinished jobs went back to the queue without using an attempt.")
+    print("any unfinished jobs it had went back to the queue without using an attempt.")
     print("its agent stops on its next heartbeat.")

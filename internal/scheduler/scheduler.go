@@ -25,6 +25,10 @@ type Scheduler struct {
 	// next is the round-robin position per pool, used to break ties between
 	// equally loaded nodes. It lives here so it carries across ticks.
 	next map[string]int
+
+	// wasOnline holds the nodes that were online last tick, so each node
+	// going offline is logged once.
+	wasOnline map[string]bool
 }
 
 // New returns a Scheduler. credits pays owners for their machines' online
@@ -66,6 +70,16 @@ func (s *Scheduler) Tick(ctx context.Context, now time.Time) error {
 		return err
 	}
 
+	isOnline := make(map[string]bool)
+	for _, n := range nodes {
+		if store.Online(n, now) {
+			isOnline[n.ID] = true
+		} else if s.wasOnline[n.ID] {
+			log.Printf("node %s offline", n.ID)
+		}
+	}
+	s.wasOnline = isOnline
+
 	// Recover jobs from offline nodes before assigning new work.
 	// Recovered jobs may be assigned again during this tick.
 	if err := s.requeueLost(ctx, now, nodes); err != nil {
@@ -104,7 +118,7 @@ func (s *Scheduler) Tick(ctx context.Context, now time.Time) error {
 	}
 
 	// Retrieve jobs in oldest-first order.
-	jobs, err := s.jobs.List(ctx)
+	jobs, err := s.jobs.ListActive(ctx)
 	if err != nil {
 		return err
 	}
@@ -148,10 +162,10 @@ func (s *Scheduler) Tick(ctx context.Context, now time.Time) error {
 		poolBalances[j.PoolID] = balances
 	}
 
-	// Highest balance goes first. Equal balances stay in created-at order,
-	// and an absent ledger entry counts as 0.
+	// Highest balance goes first. The sort is stable, so equal balances stay
+	// in the store's created-at order, and an absent ledger entry counts as 0.
 	if s.ledger != nil {
-		sort.Slice(queue, func(i, j int) bool {
+		sort.SliceStable(queue, func(i, j int) bool {
 			a := queue[i]
 			b := queue[j]
 
@@ -174,13 +188,7 @@ func (s *Scheduler) Tick(ctx context.Context, now time.Time) error {
 				}
 			}
 
-			if ab != bb {
-				return ab > bb
-			}
-			if !a.CreatedAt.Equal(b.CreatedAt) {
-				return a.CreatedAt.Before(b.CreatedAt)
-			}
-			return a.ID < b.ID
+			return ab > bb
 		})
 	}
 
@@ -326,7 +334,7 @@ func (s *Scheduler) requeueLost(ctx context.Context, now time.Time, nodes []stor
 		}
 	}
 
-	jobs, err := s.jobs.List(ctx)
+	jobs, err := s.jobs.ListActive(ctx)
 	if err != nil {
 		return err
 	}

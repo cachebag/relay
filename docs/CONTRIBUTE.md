@@ -10,7 +10,10 @@ takes precedence.
 
 Your machine earns 1 credit for every minute it's online. The credits go to
 the name given with `--owner` or `RELAY_OWNER`, or your username if neither is
-set. Run `relay credits` to see the balances in your pool.
+set. Run `relay credits` to see the balances in your pool. They are paid in
+10-minute blocks while the machine is online, and the rest once the scheduler
+sees it go offline, about 30 seconds after its last heartbeat, so `relay
+credits` right after `relay contribute stop` doesn't show them yet.
 
 ## With the CLI
 
@@ -54,9 +57,11 @@ relay contribute stop --pool <pool name>  # stop only the named pool's agent
 relay contribute stop --all               # stop all locally tracked agents
 ```
 
-Stopping an agent returns its current job to the queue. `status` also lists
-agents whose saved login was removed after they started, and `stop --all` can
-stop those processes. A manually launched agent is not managed by these
+Stopping an agent returns its current job to the queue once the scheduler sees
+the machine go offline, about 30 seconds later. Until then it still counts as
+online and can be given a new job, which goes back to the queue the same way.
+`status` also lists agents whose saved login was removed after they started,
+and `stop --all` can stop those processes. A manually launched agent is not managed by these
 commands; stop it with Ctrl+C in its own terminal.
 
 In `relay dash`, the `a` key starts or stops only the pool currently shown
@@ -116,13 +121,16 @@ $env:RELAY_POOL_TOKEN="<pool token>"
 
 > Use `curl.exe`, not `curl`: in Windows PowerShell, `curl` is an alias for a different command.
 
+> [!NOTE]
+> `relay submit -- cmd /c …` reaches the node as `cmd C:/ …`, because Git Bash turns `/c` into a path before `relay` runs. Submit those jobs from PowerShell, or double the slash (`//c`). See [SUBMIT.md](SUBMIT.md#run-a-job).
+
 ## Where jobs run
 
 Each job runs in its own empty folder under your user cache directory (`~/.cache` on Linux, `~/Library/Caches` on macOS, `%LocalAppData%` on Windows). A manually started agent uses `relay/jobs/<job id>`; `relay contribute` uses `relay/agents/<pool id>/jobs/<job id>` so different pools cannot remove each other's work. The machine's `relay/node-id` remains shared. `HOME` and the temp folder point inside the job folder, which is deleted once the result is reported. Any folders left by a crash are cleaned up when that pool's agent next starts. Jobs still run as your user, so this keeps their files tidy but doesn't stop a job reading yours.
 
 A job submitted with `relay submit --dir` or `--file` has its files unpacked into that folder first, and whatever it writes to `out/` there (up to 50 MB packed) is sent back to the scheduler with the result for the submitter to fetch.
 
-On Linux with bubblewrap installed (`apt install bubblewrap`, `pacman -S bubblewrap`), the agent runs every job inside a sandbox. The job sees `/usr` and `/etc` read-only and its own folder, and nothing else: not your home folder, not the agent's files, not another job's folder, and no network. The agent says which it is when it starts, and logs `no bubblewrap found, jobs will run without a sandbox` when there is none. A job that needs the network, for example one that installs a package, fails in the sandbox; run `relay contribute --no-sandbox` for a pool that runs such jobs (`relay update` keeps that choice). macOS and Windows have no sandbox, and jobs there run as your own user.
+On Linux with bubblewrap installed (`apt install bubblewrap`, `pacman -S bubblewrap`), the agent runs every job inside a sandbox. The job sees `/usr` and `/etc` read-only, its own folder, a fresh `/tmp`, a minimal `/dev` and its own `/proc`, and nothing else: not your home folder, not the agent's files, not another job's folder, and no network. The agent says which it is when it starts, and logs `no bubblewrap found, jobs will run without a sandbox` when there is none. A job that needs the network, for example one that installs a package, fails in the sandbox; run `relay contribute --no-sandbox` for a pool that runs such jobs (`relay update` keeps that choice). macOS and Windows have no sandbox, and jobs there run as your own user.
 
 To look at what a job left behind, start the agent with `--keep-workdir`. It keeps every job's folder and logs where it is.
 
@@ -149,3 +157,13 @@ Stop the agent first (Ctrl-C), then run `leave` with the same scheduler and toke
 ```
 
 The machine disappears from `relay nodes` right away, any job it was running goes to another machine, and the agent deletes the files it kept on this machine. If the agent is still running, its next heartbeat joins the pool again.
+
+## Uninstall the agent
+
+`uninstall` removes everything the agent put on this machine. Give it the scheduler and token to leave the pool at the same time:
+
+```sh
+./relay-agent uninstall --scheduler http://<scheduler address>:8080 --pool-token <pool token>
+```
+
+It stops the agents `relay contribute` started (on Linux), then deletes the agent's cache folder (`~/.cache/relay` on Linux, `~/Library/Caches/relay` on macOS, `%LocalAppData%\relay` on Windows), the per-job temp folders (`relay-jobs` in the system temp folder), the `relay-agent.*` files next to the `relay` login, and any `relay-agent` service entry. It lists each thing it removed, and finally prints where the agent file itself is so you can delete it. The `relay` command's login and the scheduler's files are left alone. On macOS and Windows, run `relay contribute stop --all` first.

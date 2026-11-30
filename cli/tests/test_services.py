@@ -364,6 +364,22 @@ def test_service_output_after_log_truncation(platform_service):
     assert profile.server()["public_url"] == "https://new.example"
 
 
+def test_install_rotates_log_and_reads_new_log_from_line_zero(
+    platform_service,
+):
+    current, _, binary, config = platform_service
+    current["platform"] = "linux"
+    procs.log_path("relayd").write_text("server admin token: old-token\n")
+
+    procs.rotate("relayd")
+    services.install([str(binary), "--port", "8080"], None)
+
+    assert services.log_offset() == 0
+    assert procs.log_path("relayd").read_text() == ""
+    kept = sorted(config.glob("relayd-*.log"))
+    assert [log.read_text() for log in kept] == ["server admin token: old-token\n"]
+
+
 def test_service_start_replaces_stale_token_without_restoring_it_on_status(
     platform_service,
 ):

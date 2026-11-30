@@ -13,7 +13,12 @@ relay install              # downloads relayd and relay-agent for this machine
 relay scheduler start      # runs relayd in the background on :8080
 ```
 
-`start` keeps the server admin token that `relayd` prints on first start, so `relay pool create` and the dashboard use it without being asked. `relay scheduler status` shows the address and whether it's running, `relay scheduler stop` stops it, and the log is `relayd.log` in your relay config folder. Add `--public` for an address that works from any network; see [TAILSCALE.md](TAILSCALE.md).
+`start` keeps the server admin token that `relayd` prints on first start, so `relay pool create` and the dashboard use it without being asked. If your relay config loses it, the next `start` reads it back from `relayd.log`. `relay scheduler status` shows the address and whether it's running, `relay scheduler stop` stops it, and the log is `relayd.log` in your relay config folder. Add `--public` for an address that works from any network; see [TAILSCALE.md](TAILSCALE.md).
+
+Delete `relay.db` and start the scheduler again and create a new scheduler: a new database, a
+new server admin token, and a new `relayd.log`. The log of the database you
+deleted is kept beside it as `relayd-<when>.log`, so the log in place only ever
+holds the token that works. Nothing is deleted; remove the copies you don't want.
 
 Or run `relayd` by hand:
 
@@ -85,10 +90,12 @@ the error names the registration file and explains how to unload and remove
 it before reinstalling. Follow those instructions only for your own Relay
 service.
 
-Service registration or saved settings contain the Tailscale key; the log
-can contain the initial admin token. Keep the service configuration, Relay
-config directory, and logs private. The service cannot run while the machine
-is asleep, powered off, or waiting for an encrypted disk to be unlocked.
+Service registration or saved settings contain the Tailscale key; a log can
+contain the admin token of the database it was written against, and the
+`relayd-<when>.log` copies kept in the config folder hold the tokens of
+databases that are gone. Keep the service configuration, Relay config directory,
+and logs private. The service cannot run while the machine is asleep, powered
+off, or waiting for an encrypted disk to be unlocked.
 Check `relay scheduler status` and the log if the public address doesn't
 answer; network or Tailscale setup failures are retried.
 
@@ -99,7 +106,7 @@ answer; network or Tailscale setup failures are retried.
 relay pool create my-pool --admin-token <server admin token>
 ```
 
-This prints the pool's join token, which you send to contributors and submitters, and the pool's admin token, which only you keep. Instead of `--admin-token` you can set `RELAY_ADMIN_TOKEN`.
+This prints the pool's join token, which you send to contributors and submitters, and the pool's admin token, which only you keep. A scheduler from before pool admin tokens sends no admin token, and `relay pool create` says so instead. Instead of `--admin-token` you can set `RELAY_ADMIN_TOKEN`.
 
 If you create a pool using a scheduler on your own machine (for example,
 `http://localhost:8080`), Relay prints an invitation like this:
@@ -125,10 +132,22 @@ Every other command works on the pool you are logged in to (`relay login`), and 
 
 ## Rotate the join token
 
-`relay pool rotate-token` prints the same contributor command and address hint
-when applicable. After rotating, distribute the new join token and restart
-contributor agents, since the old join token no longer works. Never share the
-server or pool admin token with contributors.
+`relay pool rotate-token` rotates the pool you are logged in to, or the one
+given with `--pool`, and says which pool it rotated. It prints the same
+contributor command and address hint when applicable. After rotating,
+distribute the new join token and restart contributor agents, since the old
+join token no longer works. Never share the server or pool admin token with
+contributors.
+
+## Delete a pool
+
+```sh
+relay pool delete my-pool --admin-token <server admin token>
+```
+
+This takes the pool's name or ID and asks you to type the name to confirm, unless you pass `--yes`. Like creating a pool, it needs the server admin token, from `--admin-token` or `RELAY_ADMIN_TOKEN`.
+
+Only an empty pool can be deleted. The scheduler refuses a pool that still has machines, online or offline, or jobs that haven't finished. Take each machine out with `relay node remove <node-id>` and wait for its jobs to finish, then delete it. Its join and admin tokens stop working right away.
 
 ## Run relayd on the internet
 
@@ -199,3 +218,10 @@ The restored database contains the pools, join tokens, pool admin-token hashes,
 nodes, jobs, and credits. Keep the server admin token: the backup and the
 restored database use the same token's hash, so the same server admin token
 still works. Do not restore while `relayd` is running.
+
+Use `backup` rather than copying `relay.db` yourself. `relayd` runs SQLite in
+WAL mode, so its latest changes can sit in `relay.db-wal` beside it, even
+after `relay scheduler stop`, and a copy of `relay.db` alone misses them. To
+copy by hand, stop the scheduler and copy `relay.db`, `relay.db-wal` and
+`relay.db-shm` together straight into the new config folder;
+`relay scheduler restore` takes one file and deletes the other two.

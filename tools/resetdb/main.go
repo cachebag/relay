@@ -1,6 +1,7 @@
 // Command resetdb is a developer-only tool that deletes the local relayd
 // SQLite database so you can start from a clean slate (no nodes, pools, or
-// jobs).
+// jobs). By default it is the one `relay scheduler start` uses, in the CLI's
+// config folder.
 //
 // It lives under tools/ rather than cmd/ so it is never built into a release
 // or exposed through the relay CLI. Run it from the repo root with:
@@ -17,12 +18,23 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
 
 // SQLite in WAL mode keeps state in these sidecar files next to the database.
 var sidecars = []string{"", "-wal", "-shm"}
+
+// defaultDB is the database relayd keeps when `relay scheduler start` runs
+// it, which is in the CLI's config folder (cli/relay/profile.py config_dir).
+func defaultDB() string {
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return "relay.db"
+	}
+	return filepath.Join(base, "relay", "relay.db")
+}
 
 // Removes the database at path and its WAL/SHM sidecars. Returns the files
 // that were actually deleted; missing files are not an error.
@@ -65,7 +77,7 @@ func confirm(in io.Reader, out io.Writer, path string) bool {
 }
 
 func main() {
-	db := flag.String("db", "relay.db", "path to the relayd SQLite database")
+	db := flag.String("db", defaultDB(), "path to the relayd SQLite database")
 	port := flag.Int("port", 8080, "relayd port to check before deleting")
 	yes := flag.Bool("y", false, "skip the confirmation prompt")
 	force := flag.Bool("force", false, "delete even if relayd appears to be running")

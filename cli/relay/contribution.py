@@ -187,14 +187,25 @@ def status(pool_id: str | None = None) -> dict | None:
     return running
 
 
+def _signal_stop(pid: int) -> None:
+    if sys.platform != "win32":
+        os.kill(pid, signal.SIGTERM)
+        return
+    # Ctrl+Break reaches the agent's os.Interrupt handler, but Windows only
+    # delivers it to a process on the caller's console. An agent started from
+    # another terminal fails with WinError 87, so fall back to SIGTERM, which
+    # is TerminateProcess on Windows.
+    try:
+        os.kill(pid, signal.CTRL_BREAK_EVENT)
+    except OSError:
+        os.kill(pid, signal.SIGTERM)
+
+
 def _stop_running(running: dict, paths: tuple[Path, Path]) -> dict:
     """Shut down one known agent without altering any other tracking files."""
     pid = running["pid"]
-    # SIGTERM would force-kill a Windows process. Ctrl+Break reaches the
-    # os.Interrupt handler already registered by the Go agent instead.
-    stop_signal = signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGTERM
     try:
-        os.kill(pid, stop_signal)
+        _signal_stop(pid)
     except OSError as exc:
         if not _pid_alive(pid):
             _clear_tracking(paths)

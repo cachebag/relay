@@ -10,6 +10,7 @@ The API currently supports:
 - Pool listing
 - Pool lookup by token
 - Pool join-token rotation
+- Pool deletion
 - Pool credit balances
 - Node heartbeats
 - Node listing
@@ -303,6 +304,61 @@ If the pool cannot be retrieved or updated:
 500 Internal Server Error
 ```
 
+## Delete a Pool
+
+### DELETE /pools/{id}
+
+Deletes a pool that has no machines and no unfinished jobs. Server admin only, the same as creating one.
+
+`relay pool delete <name-or-id>` calls this endpoint.
+
+A pool with any registered node, online or offline, or any job that is `queued`, `assigned` or `running` is refused. Remove its machines with `DELETE /pools/{id}/nodes/{node_id}` and let its jobs finish first. Finished jobs and credit entries stay in `relay.db`, but nothing can read them once the pool is gone.
+
+The pool's join and admin tokens stop working immediately.
+
+#### Request
+
+```http
+DELETE /pools/pool-id
+Authorization: Bearer <server-admin-token>
+```
+
+No request body is required.
+
+#### Success Response
+
+Status:
+
+```text
+204 No Content
+```
+
+#### Error Responses
+
+If the server admin token is missing or wrong:
+
+```text
+401 Unauthorized
+```
+
+If the pool does not exist:
+
+```text
+404 Not Found
+```
+
+If the pool still has machines or unfinished jobs:
+
+```text
+409 Conflict
+```
+
+If the pool, its machines or its jobs cannot be read, or the pool cannot be deleted:
+
+```text
+500 Internal Server Error
+```
+
 ## Get Pool Credit Balances
 
 ### GET /pools/{id}/credits
@@ -416,7 +472,7 @@ When a valid token is provided, the server looks up the pool and assigns its ID 
 
 The server also sets the node's `last_seen` time when the heartbeat is received.
 
-While a node is online, its `owner` earns 1 credit per minute in the node's pool. A node with no `owner` earns nothing.
+While a node is online, its `owner` earns 1 credit per minute in the node's pool. A node with no `owner` earns nothing. `relay nodes` and `relay dash` show it in the `OWNER` column, as `-` when it is empty.
 
 #### Success Response
 
@@ -608,7 +664,7 @@ If no node has that ID:
 404 Not Found
 ```
 
-`relay-agent leave` treats a 404 as success because it means the node is already gone.
+`relay-agent leave` sends the node ID the agent saved when it joined. A 404 means that ID isn't registered, so `relay-agent leave` reports that the machine isn't in the pool and changes nothing.
 
 If the node or its jobs cannot be read or updated:
 
@@ -858,9 +914,12 @@ A job that was sent with files also shows them. `entry` is the file the node run
   "output_bytes": 114,
   "output_files": [{"path": "result.csv", "bytes": 10}],
   "status": "done",
+  "exit_code": 0,
   ...
 }
 ```
+
+`exit_code` is only present once the job is `done` or `failed`. It is the code the node reported, or `-1` for a job the scheduler failed without a report, the same as `GET /jobs/{id}/output`. `relay status` shows it as `exit=N`.
 
 `bundle_bytes` is the size of the gzipped tar sent with the job, `0` without one. `output_bytes` is the size of the tar of `out/` that came back with the result, `0` when the job wrote nothing there. `GET /jobs/{id}/output/files` serves that tar.
 
@@ -874,7 +933,7 @@ A job that was sent with files also shows them. `entry` is the file the node run
 
 `attempts` counts how many times the scheduler has placed the job on a node.
 
-Queued jobs are ordered by their submitter's credit balance in the pool, highest first. Jobs from submitters with the same balance stay in `created_at` order, and a submitter with no ledger entries has a balance of `0`. `position` is the zero-based place of a queued job in that order; it counts only queued jobs in the same pool, so the first queued job has `position` `0`. It is absent once the job is assigned or finished.
+Queued jobs are ordered by their submitter's credit balance in the pool, highest first. Jobs from submitters with the same balance stay in `created_at` order, and a submitter with no ledger entries has a balance of `0`. `position` is the zero-based place of a queued job in that order; it counts only queued jobs in the same pool, so the first queued job has `position` `0`. It is absent once the job is assigned or finished. `relay status` shows it as `queued (N queued ahead)`.
 
 When all eligible nodes are busy, jobs stay queued until a node is free. Assigned and running jobs do not count toward `position`.
 

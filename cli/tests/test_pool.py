@@ -41,7 +41,7 @@ def test_rotate_aborts_on_wrong_name(monkeypatch):
     monkeypatch.setattr(
         pool.profile, "load", lambda: {"pool_id": "pool1", "pool_name": "lab"}
     )
-    monkeypatch.setattr("builtins.input", lambda _: "wrong")
+    monkeypatch.setattr(pool, "ask", lambda _: "wrong")
 
     args = argparse.Namespace(
         scheduler="http://test", pool="pool1", admin_token="x", yes=False
@@ -65,6 +65,24 @@ def test_create_prints_real_agent_command(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "relay-agent --scheduler http://test --pool-token jt" in out
     assert "admin token: at" in out
+
+
+def test_create_against_old_scheduler_without_admin_token(monkeypatch, capsys):
+    """A scheduler from before pool admin tokens still gets a usable invite."""
+
+    def handler(req):
+        return httpx.Response(201, json={"id": "p1", "name": "lab", "token": "jt"})
+
+    monkeypatch.setattr(pool.httpx, "Client", lambda **kw: mock_client(handler))
+    pool.run_create(
+        argparse.Namespace(scheduler="http://test", name="lab", admin_token="sat")
+    )
+    out = capsys.readouterr().out
+    assert "pool id:    p1" in out
+    assert "join token: jt" in out
+    assert "admin token:" not in out
+    assert "note: this scheduler didn't return a pool admin token." in out
+    assert "relay-agent --scheduler http://test --pool-token jt" in out
 
 
 def test_create_returns_pool():
@@ -413,3 +431,124 @@ def test_create_does_not_fall_back_when_flag_given(monkeypatch):
                 admin_token="sat",
             )
         )
+
+
+POOLS = [
+    {"id": "p1", "name": "lab"},
+    {"id": "p2", "name": "class"},
+]
+
+
+def delete_handler(seen, delete_status=204, pools=POOLS):
+    def handler(req):
+        seen.append((req.method, req.url.path, req.headers.get("Authorization")))
+        if req.method == "GET":
+            return httpx.Response(200, json=pools)
+        if delete_status == 409:
+            return httpx.Response(
+                409, text="pool still has machines; remove them first"
+            )
+        return httpx.Response(delete_status)
+
+    return handler
+
+
+def delete_args(target, **kw):
+    return argparse.Namespace(
+        scheduler="http://test",
+        scheduler_given=True,
+        pool=target,
+        admin_token=kw.get("admin_token", "sat"),
+        yes=kw.get("yes", True),
+    )
+
+
+@pytest.mark.parametrize("target", ["lab", "p1"])
+def test_delete_by_name_or_id(monkeypatch, capsys, target):
+    seen = []
+    monkeypatch.setattr(
+        pool.httpx, "Client", lambda **kw: mock_client(delete_handler(seen))
+    )
+    pool.run_delete(delete_args(target))
+    assert seen == [
+        ("GET", "/pools", "Bearer sat"),
+        ("DELETE", "/pools/p1", "Bearer sat"),
+    ]
+    assert "deleted pool lab (p1)" in capsys.readouterr().out
+
+
+def test_delete_confirmed_by_name(monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        pool.httpx, "Client", lambda **kw: mock_client(delete_handler(seen))
+    )
+    monkeypatch.setattr(pool, "ask", lambda _: "lab")
+    pool.run_delete(delete_args("p1", yes=False))
+    assert seen[-1][:2] == ("DELETE", "/pools/p1")
+
+
+def test_delete_aborts_on_wrong_name(monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        pool.httpx, "Client", lambda **kw: mock_client(delete_handler(seen))
+    )
+    monkeypatch.setattr(pool, "ask", lambda _: "wrong")
+    with pytest.raises(SystemExit):
+        pool.run_delete(delete_args("lab", yes=False))
+    assert [m for m, _, _ in seen] == ["GET"]
+
+
+def test_delete_refused_when_not_empty(monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        pool.httpx,
+        "Client",
+        lambda **kw: mock_client(delete_handler(seen, delete_status=409)),
+    )
+    with pytest.raises(SystemExit) as exc:
+        pool.run_delete(delete_args("lab"))
+    assert "409 pool still has machines" in str(exc.value)
+
+
+def test_delete_unknown_pool(monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        pool.httpx, "Client", lambda **kw: mock_client(delete_handler(seen))
+    )
+    with pytest.raises(SystemExit) as exc:
+        pool.run_delete(delete_args("nope"))
+    assert "no pool nope" in str(exc.value)
+    assert [m for m, _, _ in seen] == ["GET"]
+
+
+def test_delete_ambiguous_name_needs_id(monkeypatch):
+    seen = []
+    twins = [{"id": "p1", "name": "lab"}, {"id": "p2", "name": "lab"}]
+    monkeypatch.setattr(
+        pool.httpx,
+        "Client",
+        lambda **kw: mock_client(delete_handler(seen, pools=twins)),
+    )
+    with pytest.raises(SystemExit) as exc:
+        pool.run_delete(delete_args("lab"))
+    assert "p1, p2" in str(exc.value)
+    assert [m for m, _, _ in seen] == ["GET"]
+
+
+def test_delete_rejected_token_is_friendly(monkeypatch):
+    monkeypatch.setattr(
+        pool.httpx,
+        "Client",
+        lambda **kw: mock_client(lambda req: httpx.Response(401)),
+    )
+    with pytest.raises(SystemExit) as exc:
+        pool.run_delete(delete_args("lab", admin_token="bad"))
+    assert "server admin token was rejected" in str(exc.value)
+
+
+def test_delete_requires_admin_token(monkeypatch, capsys):
+    monkeypatch.delenv("RELAY_ADMIN_TOKEN", raising=False)
+    monkeypatch.setattr(pool.profile, "server", dict)
+    with pytest.raises(SystemExit):
+        pool.run_delete(delete_args("lab", admin_token=None))
+    assert "server admin token is required" in capsys.readouterr().err

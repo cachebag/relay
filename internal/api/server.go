@@ -253,20 +253,8 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 	mux.HandleFunc("DELETE /nodes/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 
-		// The join token comes as a bearer token.
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || token == "" {
-			http.Error(w, "invalid pool token", http.StatusForbidden)
-			return
-		}
-
-		p, err := pools.GetByToken(r.Context(), token)
-		if errors.Is(err, store.ErrNotFound) {
-			http.Error(w, "invalid pool token", http.StatusForbidden)
-			return
-		}
-		if err != nil {
-			http.Error(w, "store error", http.StatusInternalServerError)
+		p, ok := poolFromBearer(w, r, pools)
+		if !ok {
 			return
 		}
 
@@ -296,7 +284,7 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 
 		// Requeue before deleting, so a failure halfway leaves the node in
 		// place instead of orphaning its jobs.
-		all, err := jobs.List(r.Context())
+		all, err := jobs.ListActive(r.Context())
 		if err != nil {
 			http.Error(w, "store error", http.StatusInternalServerError)
 			return
@@ -332,22 +320,8 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 
 	// Creates a new job in the pool identified by the bearer token.
 	mux.HandleFunc("POST /jobs", func(w http.ResponseWriter, r *http.Request) {
-
-		// Extract the pool join token from the Authorization header.
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || token == "" {
-			http.Error(w, "invalid pool token", http.StatusForbidden)
-			return
-		}
-
-		// Find the pool associated with the token.
-		p, err := pools.GetByToken(r.Context(), token)
-		if errors.Is(err, store.ErrNotFound) {
-			http.Error(w, "invalid pool token", http.StatusForbidden)
-			return
-		}
-		if err != nil {
-			http.Error(w, "store error", http.StatusInternalServerError)
+		p, ok := poolFromBearer(w, r, pools)
+		if !ok {
 			return
 		}
 
@@ -501,7 +475,7 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 				return
 			}
 
-			all, err := jobs.List(r.Context())
+			all, err := jobs.ListActive(r.Context())
 			if err != nil {
 				http.Error(w, "store error", http.StatusInternalServerError)
 				return
@@ -514,7 +488,9 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 				}
 			}
 
-			sort.Slice(queue, func(i, j int) bool {
+			// Stable, like the scheduler's sort, so equal balances keep the
+			// store's created-at order.
+			sort.SliceStable(queue, func(i, j int) bool {
 				a := queue[i]
 				b := queue[j]
 
@@ -528,13 +504,7 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 					bb = v
 				}
 
-				if ab != bb {
-					return ab > bb
-				}
-				if !a.CreatedAt.Equal(b.CreatedAt) {
-					return a.CreatedAt.Before(b.CreatedAt)
-				}
-				return a.ID < b.ID
+				return ab > bb
 			})
 
 			var position int = 0
@@ -555,6 +525,14 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 		}
 
 		w.Header().Set("Content-Type", "application/json")
+		if j.Status == store.JobDone || j.Status == store.JobFailed {
+			type jobView struct {
+				store.Job
+				ExitCode int `json:"exit_code"`
+			}
+			json.NewEncoder(w).Encode(jobView{Job: j, ExitCode: exitCode(j)})
+			return
+		}
 		json.NewEncoder(w).Encode(j)
 	})
 
@@ -565,7 +543,7 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 			return
 		}
 
-		all, err := jobs.List(r.Context())
+		all, err := jobs.ListPool(r.Context(), p.ID)
 		if err != nil {
 			http.Error(w, "store error", http.StatusInternalServerError)
 			return
@@ -639,7 +617,7 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 		}
 
 		// Get the next job for the node, prioritizing the oldest assigned or running job.
-		all, err := jobs.List(r.Context())
+		all, err := jobs.ListActive(r.Context())
 		if err != nil {
 			http.Error(w, "store error", http.StatusInternalServerError)
 			return
@@ -809,14 +787,6 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 			return
 		}
 
-		// A reported failure always has a non-zero exit code, so a failed job
-		// with exit code 0 was failed by the scheduler and never reported.
-		// Report -1 so relay logs exits non-zero.
-		exitCode := j.ExitCode
-		if j.Status == store.JobFailed && exitCode == 0 {
-			exitCode = -1
-		}
-
 		// Serve the job output as JSON.
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(struct {
@@ -826,7 +796,7 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 		}{
 			Stdout:   j.Stdout,
 			Stderr:   j.Stderr,
-			ExitCode: exitCode,
+			ExitCode: exitCode(j),
 		})
 	})
 
@@ -866,22 +836,63 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 		}{Token: newToken, PublicURL: cfg.publicURL()})
 	})
 
-	// Returns every account's credit balance in the pool, highest first.
-	// Anyone holding the pool's join token can see them.
-	mux.HandleFunc("GET /pools/{id}/credits", func(w http.ResponseWriter, r *http.Request) {
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || token == "" {
-			http.Error(w, "invalid pool token", http.StatusForbidden)
+	// Deletes an empty pool. Server admin only, like creating one. A pool
+	// with machines or unfinished jobs is refused, so nothing still running
+	// loses its pool.
+	mux.HandleFunc("DELETE /pools/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if !checkServerAdmin(w, r, server) {
 			return
 		}
 
-		p, err := pools.GetByToken(r.Context(), token)
+		p, err := pools.Get(r.Context(), r.PathValue("id"))
 		if errors.Is(err, store.ErrNotFound) {
-			http.Error(w, "invalid pool token", http.StatusForbidden)
+			http.Error(w, "pool not found", http.StatusNotFound)
 			return
 		}
 		if err != nil {
 			http.Error(w, "store error", http.StatusInternalServerError)
+			return
+		}
+
+		nodes, err := reg.List(r.Context())
+		if err != nil {
+			http.Error(w, "store error", http.StatusInternalServerError)
+			return
+		}
+		for _, n := range nodes {
+			if n.PoolID == p.ID {
+				http.Error(w, "pool still has machines; remove them first", http.StatusConflict)
+				return
+			}
+		}
+
+		active, err := jobs.ListActive(r.Context())
+		if err != nil {
+			http.Error(w, "store error", http.StatusInternalServerError)
+			return
+		}
+		for _, j := range active {
+			if j.PoolID == p.ID {
+				http.Error(w, "pool still has unfinished jobs", http.StatusConflict)
+				return
+			}
+		}
+
+		// Already gone means another request deleted it first, which is fine.
+		if err := pools.Delete(r.Context(), p.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+			http.Error(w, "store error", http.StatusInternalServerError)
+			return
+		}
+		log.Printf("server admin deleted pool %s (%s)", p.ID, p.Name)
+
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	// Returns every account's credit balance in the pool, highest first.
+	// Anyone holding the pool's join token can see them.
+	mux.HandleFunc("GET /pools/{id}/credits", func(w http.ResponseWriter, r *http.Request) {
+		p, ok := poolFromBearer(w, r, pools)
+		if !ok {
 			return
 		}
 
@@ -1032,4 +1043,14 @@ func tokenWasRotated(r *http.Request, pools store.PoolStore, token string) bool 
 	}
 	rotated, err := rc.WasRotated(r.Context(), token)
 	return err == nil && rotated
+}
+
+// exitCode is a finished job's exit code. A reported failure always has a
+// non-zero exit code, so a failed job with exit code 0 was failed by the
+// scheduler and never reported; it reads as -1 so relay logs exits non-zero.
+func exitCode(j store.Job) int {
+	if j.Status == store.JobFailed && j.ExitCode == 0 {
+		return -1
+	}
+	return j.ExitCode
 }

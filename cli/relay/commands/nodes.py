@@ -1,3 +1,4 @@
+import sys
 from datetime import UTC, datetime
 
 import httpx
@@ -29,15 +30,33 @@ def status(iso: str) -> str:
 
 def run(args) -> None:
     prof = profile.require_login()
-    rows = fetch(args.scheduler, prof["pool_token"])
+    try:
+        rows = fetch(args.scheduler, prof["pool_token"])
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code != 403:
+            raise
+        if "pool token was rotated" in exc.response.text.lower():
+            print(
+                "relay: pool token was rotated; ask the admin for the new invite. "
+                "Run 'relay login' with the new token.",
+                file=sys.stderr,
+            )
+        else:
+            print(
+                "relay: invalid pool token. Run 'relay login' again.",
+                file=sys.stderr,
+            )
+        sys.exit(1)
     print(
-        f"{'HOST':<16} {'ID':<12} {'STATUS':<8} {'OS/ARCH':<14} {'CPU':>4} {'MEM':>8}  {'SEEN':>9}  {'POOL':<16}"
+        f"{'HOST':<16} {'ID':<12} {'OWNER':<12} {'STATUS':<8} {'OS/ARCH':<14} "
+        f"{'CPU':>4} {'MEM':>8}  {'SEEN':>9}  {'POOL':<16}"
     )
     for n in rows:
         gb = n["mem_bytes"] / 1e9
         print(
             f"{n['hostname']:<16} "
             f"{n['id']:<12} "
+            f"{n.get('owner') or '-':<12} "
             f"{n.get('status') or status(n['last_seen']):<8} "
             f"{n['os'] + '/' + n['arch']:<14} "
             f"{n['cpus']:>4} "

@@ -164,7 +164,7 @@ def test_rotate_token_uses_login_pool_and_makes_no_get(cfg, monkeypatch, capsys)
         return httpx.Response(200, json={"token": "newtok"})
 
     route_all(monkeypatch, pool, handler)
-    monkeypatch.setattr("builtins.input", lambda prompt: "lab")
+    monkeypatch.setattr(pool, "ask", lambda prompt: "lab")
 
     pool.run_rotate_token(
         argparse.Namespace(
@@ -173,7 +173,35 @@ def test_rotate_token_uses_login_pool_and_makes_no_get(cfg, monkeypatch, capsys)
     )
 
     assert requests == [("POST", "/pools/p1/token")]
-    assert "new join token: newtok" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "rotated the join token of pool p1" in out
+    assert "new join token: newtok" in out
+
+
+def test_rotate_token_stale_login_pool_says_where_it_came_from(cfg, monkeypatch):
+    """A 404 for the saved login's pool says so and how to pick another."""
+    profile.save(PROF)
+    route_all(monkeypatch, pool, lambda req: httpx.Response(404, text="not found"))
+    with pytest.raises(SystemExit) as exc:
+        pool.run_rotate_token(
+            argparse.Namespace(
+                scheduler="http://test", pool=None, admin_token="at", yes=True
+            )
+        )
+    message = str(exc.value)
+    assert "pool p1 from your saved login isn't on http://test" in message
+    assert "--pool" in message
+    assert "relay use" in message
+
+
+def test_rotate_token_unknown_pool_flag(cfg, monkeypatch):
+    route_all(monkeypatch, pool, lambda req: httpx.Response(404, text="not found"))
+    with pytest.raises(SystemExit, match="rotation failed: no pool p9 on http://test"):
+        pool.run_rotate_token(
+            argparse.Namespace(
+                scheduler="http://test", pool="p9", admin_token="at", yes=True
+            )
+        )
 
 
 def test_rotate_token_without_login_or_pool_exits(cfg, monkeypatch):

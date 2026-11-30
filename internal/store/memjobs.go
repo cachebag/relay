@@ -10,10 +10,13 @@ import (
 type MemJobs struct {
 	mu   sync.RWMutex
 	jobs map[string]Job
+	// seq is each job's insertion position. Jobs are never removed, so the
+	// map's length is the next position.
+	seq map[string]int
 }
 
 func NewMemJobs() *MemJobs {
-	return &MemJobs{jobs: make(map[string]Job)}
+	return &MemJobs{jobs: make(map[string]Job), seq: make(map[string]int)}
 }
 
 // Create refuses an ID that already exists, so a caller that retries a
@@ -28,6 +31,7 @@ func (m *MemJobs) Create(_ context.Context, j Job) error {
 	// Clone so the store owns its copy: Command is a slice, and without this the
 	// caller keeps a reference into the stored job and can mutate it from outside.
 	m.jobs[j.ID] = cloneJob(j)
+	m.seq[j.ID] = len(m.seq)
 	return nil
 }
 
@@ -57,14 +61,42 @@ func (m *MemJobs) List(_ context.Context) ([]Job, error) {
 		out = append(out, cloneJob(j))
 	}
 	// Map iteration order is randomized, so List must sort to keep the stable
-	// ordering callers expect. CreatedAt alone isn't enough: two jobs created in
-	// the same clock tick would still shuffle between calls, so ID breaks ties.
+	// ordering callers expect. Two jobs created in the same clock tick keep
+	// the order they were created in, matching the SQLite store's rowid.
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
-			return out[i].ID < out[j].ID
+			return m.seq[out[i].ID] < m.seq[out[j].ID]
 		}
 		return out[i].CreatedAt.Before(out[j].CreatedAt)
 	})
+	return out, nil
+}
+
+func (m *MemJobs) ListActive(ctx context.Context) ([]Job, error) {
+	return m.filter(ctx, func(j Job) bool {
+		return j.Status == JobQueued || j.Status == JobAssigned || j.Status == JobRunning
+	})
+}
+
+func (m *MemJobs) ListPool(ctx context.Context, poolID string) ([]Job, error) {
+	jobs, err := m.filter(ctx, func(j Job) bool { return j.PoolID == poolID })
+	for i := range jobs {
+		jobs[i].Stdout, jobs[i].Stderr = "", ""
+	}
+	return jobs, err
+}
+
+func (m *MemJobs) filter(ctx context.Context, keep func(Job) bool) ([]Job, error) {
+	all, err := m.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := all[:0]
+	for _, j := range all {
+		if keep(j) {
+			out = append(out, j)
+		}
+	}
 	return out, nil
 }
 

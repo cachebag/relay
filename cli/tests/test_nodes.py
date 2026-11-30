@@ -98,3 +98,32 @@ def test_run_prints_node_id(monkeypatch, capsys):
     header, row = output.splitlines()
     assert "ID" in header
     assert "a1b2c3d4e5f6" in row
+
+
+def test_run_prints_owner(monkeypatch, capsys):
+    """Each node shows who earns its credits, and - when nobody does."""
+    node = {
+        "status": "online",
+        "os": "linux",
+        "arch": "amd64",
+        "cpus": 4,
+        "mem_bytes": 8_000_000_000,
+        "last_seen": datetime.now(UTC).isoformat(),
+    }
+    monkeypatch.setattr(
+        nodes_command,
+        "fetch",
+        lambda *_args: [
+            {**node, "id": "a1", "hostname": "owned", "owner": "akrm"},
+            {**node, "id": "b2", "hostname": "unowned", "owner": ""},
+        ],
+    )
+    monkeypatch.setattr(
+        nodes_command.profile, "require_login", lambda: {"pool_token": "test-token"}
+    )
+    nodes_command.run(SimpleNamespace(scheduler="http://scheduler", pool=None))
+
+    header, owned, unowned = capsys.readouterr().out.splitlines()
+    assert header.split()[:4] == ["HOST", "ID", "OWNER", "STATUS"]
+    assert owned.split()[:4] == ["owned", "a1", "akrm", "online"]
+    assert unowned.split()[:4] == ["unowned", "b2", "-", "online"]

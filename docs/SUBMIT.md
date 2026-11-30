@@ -60,6 +60,24 @@ relay submit --wait --wait-timeout 30 -- uname -n
 
 If the timeout expires, the CLI exits with code `124`. Pressing Ctrl+C while waiting exits with code `130`. In both cases, the submitted job continues running and can be checked later.
 
+`relay status <job id>` checks a job later. A queued job shows how many queued jobs are ahead of it, as `queued (2 queued ahead)`; running jobs don't count. A finished job shows its exit code:
+
+```text
+40ca4109f082  failed    node=node-1  attempts=1  exit=7  limit=1h  ran 0s  sh -c exit 7
+```
+
+> [!NOTE]
+> From **Git Bash** on Windows, Git Bash rewrites a single-slash argument after `--` into a Windows path before `relay` even starts, so `relay submit --wait -- cmd /c echo hello` submits `cmd C:/ echo hello` and the job "succeeds" with no output. Either double the slash, exempt that one command from the rewrite, or run `relay` from a shell that passes arguments unchanged:
+>
+> ```sh
+> relay submit --wait -- cmd //c echo hello                          # Git Bash
+> MSYS2_ARG_CONV_EXCL='*' relay submit --wait -- cmd /c echo hello   # Git Bash
+> ```
+>
+> ```powershell
+> relay submit --wait -- cmd /c echo hello                           # PowerShell or cmd.exe
+> ```
+
 ### Job execution timeouts
 
 Jobs have a one-hour execution limit by default, up to a maximum of 24 hours.
@@ -128,7 +146,9 @@ relay submit --dir ./crunch --entry crunch.py -- data.csv 10
 
 The node picks the interpreter from the file's extension: `.sh` with `sh`, `.py` with `python3` (`python` on Windows), `.ps1` with PowerShell, `.cmd` with `cmd`, and anything else is run as a program. Add `--os linux` if the job only works on one operating system.
 
-In `relay dash`, `j` does the same without the flags: type the folder or script, and it shows how many files will go and what will run before you send it. As you type, the rest of a matching folder or file name appears in grey and tab accepts it. `ctrl+o` opens the desktop's own file dialog to pick a folder (Finder, File Explorer, or zenity or kdialog on Linux) and `ctrl+f` does the same for a script. The dialog opens on the machine's own screen, so over SSH or Remote Desktop the dash says to type the path instead. Arguments, entry, OS and time limit are fields on the same screen, and it remembers them for the next job.
+In `relay dash`, `j` does the same without the flags: type the folder or script, and it shows how many files will go and what will run before you send it. As you type, the rest of a matching folder or file name appears in grey and tab accepts it. `ctrl+o` opens the desktop's own file dialog to pick a folder (Finder, File Explorer, or zenity or kdialog on Linux) and `ctrl+f` does the same for a script. The dialog opens on the machine's own screen, so over SSH or Remote Desktop the dash says to type the path instead. Arguments, entry, OS and time limit are fields on the same screen, and it remembers them for the next job. The **arguments** field is split like a shell command line but never handed to a shell, so Git Bash's rewrite doesn't apply: `cmd /c echo hello` is sent as `cmd`, `/c`, `echo`, `hello`. Quotes group words and a backslash escapes the next character, so put Windows paths in that field with forward slashes (`C:/data/in.csv`) or inside single quotes.
+
+Linux nodes with the sandbox show a job only `/usr`, `/etc`, `/tmp`, `/dev`, `/proc` and its own folder, with no network. Anything the job runs has to be installed under `/usr` on the node or sent with the job in `--dir` or `--file`; programs in `/opt` or a home folder aren't there. See [CONTRIBUTE.md](CONTRIBUTE.md#where-jobs-run).
 
 ## See what's in the pool
 
