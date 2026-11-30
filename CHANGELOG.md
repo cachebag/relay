@@ -11,6 +11,14 @@ without a pull request link their commit instead.
 
 ### Fixed
 
+- **`relay scheduler start` finds the server admin token again after a
+  stop and start.** `relayd` prints the token only on a database's first
+  start, so once it was gone from the relay config no later start could
+  see it and `relay pool create` had no token. When none is saved, `start`,
+  including `--service`, now reads the last token from `relayd.log`, and
+  if the log doesn't have one either it says to run
+  `relayd --new-admin-token`. A saved token is never replaced.
+  ([#203](https://github.com/cachebag/relay/issues/203))
 - **`relayd.log` starts over when `relay.db` is gone.** The same log was opened
   for appending for each database, so deleting a database left an old server admin
   token at the top of `relayd.log`, above the new one and easy to mistake for it.
