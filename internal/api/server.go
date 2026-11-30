@@ -253,20 +253,8 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 	mux.HandleFunc("DELETE /nodes/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 
-		// The join token comes as a bearer token.
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || token == "" {
-			http.Error(w, "invalid pool token", http.StatusForbidden)
-			return
-		}
-
-		p, err := pools.GetByToken(r.Context(), token)
-		if errors.Is(err, store.ErrNotFound) {
-			http.Error(w, "invalid pool token", http.StatusForbidden)
-			return
-		}
-		if err != nil {
-			http.Error(w, "store error", http.StatusInternalServerError)
+		p, ok := poolFromBearer(w, r, pools)
+		if !ok {
 			return
 		}
 
@@ -332,22 +320,8 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 
 	// Creates a new job in the pool identified by the bearer token.
 	mux.HandleFunc("POST /jobs", func(w http.ResponseWriter, r *http.Request) {
-
-		// Extract the pool join token from the Authorization header.
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || token == "" {
-			http.Error(w, "invalid pool token", http.StatusForbidden)
-			return
-		}
-
-		// Find the pool associated with the token.
-		p, err := pools.GetByToken(r.Context(), token)
-		if errors.Is(err, store.ErrNotFound) {
-			http.Error(w, "invalid pool token", http.StatusForbidden)
-			return
-		}
-		if err != nil {
-			http.Error(w, "store error", http.StatusInternalServerError)
+		p, ok := poolFromBearer(w, r, pools)
+		if !ok {
 			return
 		}
 
@@ -917,19 +891,8 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 	// Returns every account's credit balance in the pool, highest first.
 	// Anyone holding the pool's join token can see them.
 	mux.HandleFunc("GET /pools/{id}/credits", func(w http.ResponseWriter, r *http.Request) {
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || token == "" {
-			http.Error(w, "invalid pool token", http.StatusForbidden)
-			return
-		}
-
-		p, err := pools.GetByToken(r.Context(), token)
-		if errors.Is(err, store.ErrNotFound) {
-			http.Error(w, "invalid pool token", http.StatusForbidden)
-			return
-		}
-		if err != nil {
-			http.Error(w, "store error", http.StatusInternalServerError)
+		p, ok := poolFromBearer(w, r, pools)
+		if !ok {
 			return
 		}
 
