@@ -551,6 +551,14 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 		}
 
 		w.Header().Set("Content-Type", "application/json")
+		if j.Status == store.JobDone || j.Status == store.JobFailed {
+			type jobView struct {
+				store.Job
+				ExitCode int `json:"exit_code"`
+			}
+			json.NewEncoder(w).Encode(jobView{Job: j, ExitCode: exitCode(j)})
+			return
+		}
 		json.NewEncoder(w).Encode(j)
 	})
 
@@ -805,14 +813,6 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 			return
 		}
 
-		// A reported failure always has a non-zero exit code, so a failed job
-		// with exit code 0 was failed by the scheduler and never reported.
-		// Report -1 so relay logs exits non-zero.
-		exitCode := j.ExitCode
-		if j.Status == store.JobFailed && exitCode == 0 {
-			exitCode = -1
-		}
-
 		// Serve the job output as JSON.
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(struct {
@@ -822,7 +822,7 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 		}{
 			Stdout:   j.Stdout,
 			Stderr:   j.Stderr,
-			ExitCode: exitCode,
+			ExitCode: exitCode(j),
 		})
 	})
 
@@ -1080,4 +1080,14 @@ func tokenWasRotated(r *http.Request, pools store.PoolStore, token string) bool 
 	}
 	rotated, err := rc.WasRotated(r.Context(), token)
 	return err == nil && rotated
+}
+
+// exitCode is a finished job's exit code. A reported failure always has a
+// non-zero exit code, so a failed job with exit code 0 was failed by the
+// scheduler and never reported; it reads as -1 so relay logs exits non-zero.
+func exitCode(j store.Job) int {
+	if j.Status == store.JobFailed && j.ExitCode == 0 {
+		return -1
+	}
+	return j.ExitCode
 }

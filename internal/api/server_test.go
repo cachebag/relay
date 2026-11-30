@@ -1138,6 +1138,31 @@ func TestJobOutput(t *testing.T) {
 	}
 }
 
+// TestGetJobExitCode checks that GET /jobs/{id} carries the exit code only
+// once a job has finished, and -1 for one the scheduler gave up on.
+func TestGetJobExitCode(t *testing.T) {
+	handler, _ := newJobHandler(t,
+		store.Job{ID: "running", Status: store.JobRunning, NodeID: "node1"},
+		store.Job{ID: "failed", Status: store.JobFailed, ExitCode: 7},
+		store.Job{ID: "gaveup", Status: store.JobFailed, Attempts: 3},
+		store.Job{ID: "done", Status: store.JobDone},
+	)
+
+	for id, want := range map[string]*int{"running": nil, "failed": ptr(7), "gaveup": ptr(-1), "done": ptr(0)} {
+		var got struct {
+			ExitCode *int `json:"exit_code"`
+		}
+		if err := json.NewDecoder(getJSON(handler, "/jobs/"+id).Body).Decode(&got); err != nil {
+			t.Fatalf("%s: failed to decode: %v", id, err)
+		}
+		if (got.ExitCode == nil) != (want == nil) || (want != nil && *got.ExitCode != *want) {
+			t.Errorf("%s: exit_code %v, want %v", id, got.ExitCode, want)
+		}
+	}
+}
+
+func ptr(n int) *int { return &n }
+
 // TestJobResponsesOmitOutput checks that stdout and stderr stay out of the
 // job endpoints the dashboard polls.
 func TestJobResponsesOmitOutput(t *testing.T) {

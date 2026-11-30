@@ -132,11 +132,13 @@ def run(args) -> None:
     if requires(j):
         state += f" (requires {requires(j)})"
     if j["status"] == "queued" and "position" in j:
-        state += f" ({j['position']} ahead)"
+        state += f" ({j['position']} queued ahead)"
+
+    exit_code = f"exit={j['exit_code']}  " if "exit_code" in j else ""
 
     # Every job shows its limit; only running jobs show a countdown.
     print(
-        f"{j['id']}  {state:<9} node={node}  attempts={attempts}  "
+        f"{j['id']}  {state:<9} node={node}  attempts={attempts}  {exit_code}"
         f"limit={time_limit(j)}  "
         f"{'left=' + (remaining or '-') + '  ' if j['status'] == 'running' else ''}"
         f"{timing}{describe(j)}"

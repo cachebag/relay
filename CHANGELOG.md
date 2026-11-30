@@ -51,6 +51,11 @@ without a pull request link their commit instead.
   the CLI starts keeps its database in the config folder, so running the
   documented reset from the repo root deleted nothing. `-db` now defaults to
   `relay.db` in the config folder.
+- **`relay status` shows a finished job's exit code.** A failed job printed
+  `attempts=1` and its command but not the code it exited with; it now
+  prints `exit=<code>` too, from a new `exit_code` field in
+  `GET /jobs/{id}` for finished jobs. A queued job's count reads `N queued ahead`,
+  since it never counted running jobs.
 ### Added
 
 - **`relay pool delete <name-or-id>`** deletes a pool that has no machines

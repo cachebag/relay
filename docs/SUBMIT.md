@@ -60,6 +60,12 @@ relay submit --wait --wait-timeout 30 -- uname -n
 
 If the timeout expires, the CLI exits with code `124`. Pressing Ctrl+C while waiting exits with code `130`. In both cases, the submitted job continues running and can be checked later.
 
+`relay status <job id>` checks a job later. A queued job shows how many queued jobs are ahead of it, as `queued (2 queued ahead)`; running jobs don't count. A finished job shows its exit code:
+
+```text
+40ca4109f082  failed    node=node-1  attempts=1  exit=7  limit=1h  ran 0s  sh -c exit 7
+```
+
 > [!NOTE]
 > From **Git Bash** on Windows, Git Bash rewrites a single-slash argument after `--` into a Windows path before `relay` even starts, so `relay submit --wait -- cmd /c echo hello` submits `cmd C:/ echo hello` and the job "succeeds" with no output. Either double the slash, exempt that one command from the rewrite, or run `relay` from a shell that passes arguments unchanged:
 >
