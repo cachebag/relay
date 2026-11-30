@@ -116,6 +116,9 @@ $env:RELAY_POOL_TOKEN="<pool token>"
 
 > Use `curl.exe`, not `curl`: in Windows PowerShell, `curl` is an alias for a different command.
 
+> [!NOTE]
+> `relay submit -- cmd /c …` reaches the node as `cmd C:/ …`, because Git Bash turns `/c` into a path before `relay` runs. Submit those jobs from PowerShell, or double the slash (`//c`). See [SUBMIT.md](SUBMIT.md#run-a-job).
+
 ## Where jobs run
 
 Each job runs in its own empty folder under your user cache directory (`~/.cache` on Linux, `~/Library/Caches` on macOS, `%LocalAppData%` on Windows). A manually started agent uses `relay/jobs/<job id>`; `relay contribute` uses `relay/agents/<pool id>/jobs/<job id>` so different pools cannot remove each other's work. The machine's `relay/node-id` remains shared. `HOME` and the temp folder point inside the job folder, which is deleted once the result is reported. Any folders left by a crash are cleaned up when that pool's agent next starts. Jobs still run as your user, so this keeps their files tidy but doesn't stop a job reading yours.
@@ -149,3 +152,13 @@ Stop the agent first (Ctrl-C), then run `leave` with the same scheduler and toke
 ```
 
 The machine disappears from `relay nodes` right away, any job it was running goes to another machine, and the agent deletes the files it kept on this machine. If the agent is still running, its next heartbeat joins the pool again.
+
+## Uninstall the agent
+
+`uninstall` removes everything the agent put on this machine. Give it the scheduler and token to leave the pool at the same time:
+
+```sh
+./relay-agent uninstall --scheduler http://<scheduler address>:8080 --pool-token <pool token>
+```
+
+It stops the agents `relay contribute` started (on Linux), then deletes the agent's cache folder (`~/.cache/relay` on Linux, `~/Library/Caches/relay` on macOS, `%LocalAppData%\relay` on Windows), the per-job temp folders (`relay-jobs` in the system temp folder), the `relay-agent.*` files next to the `relay` login, and any `relay-agent` service entry. It lists each thing it removed, and finally prints where the agent file itself is so you can delete it. The `relay` command's login and the scheduler's files are left alone. On macOS and Windows, run `relay contribute stop --all` first.

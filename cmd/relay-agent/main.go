@@ -48,20 +48,20 @@ func printStartup(w io.Writer, n store.Node, scheduler string) {
 	)
 }
 
-// reportExit prints the one-line reason for a terminal exit and reports
-// whether err was one.
-func reportExit(w io.Writer, err error) bool {
-	var msg string
+// reportExit prints the reason for a known terminal condition and returns
+// its exit code. Administrative removal is a normal shutdown (0), while
+// a rejected token remains an error (1).
+func reportExit(w io.Writer, err error) (code int, handled bool) {
 	switch {
 	case errors.Is(err, agent.ErrRemoved):
-		msg = agent.RemovedExitMsg
+		fmt.Fprintln(w, agent.RemovedExitMsg)
+		return 0, true
 	case errors.Is(err, agent.ErrBadToken):
-		msg = agent.RejectedExitMsg
+		fmt.Fprintln(w, agent.RejectedExitMsg)
+		return 1, true
 	default:
-		return false
+		return 0, false
 	}
-	fmt.Fprintln(w, msg)
-	return true
 }
 
 // Returns RELAY_SCHEDULER if set, otherwise uses the default scheduler URL.
@@ -120,6 +120,8 @@ func ownerFlag(fs *flag.FlagSet) *string {
 // Prints command-line usage information and an example showing how to join a Relay pool.
 func printUsage(w io.Writer, fs *flag.FlagSet) {
 	fmt.Fprintln(w, "Usage: relay-agent [options]")
+	fmt.Fprintln(w, "       relay-agent leave [--scheduler URL] [--pool-token TOKEN]")
+	fmt.Fprintln(w, "       relay-agent uninstall [--scheduler URL --pool-token TOKEN]")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Example:")
 	fmt.Fprintln(
@@ -142,6 +144,9 @@ func main() {
 	// runs the agent as before.
 	if len(os.Args) > 1 && os.Args[1] == "leave" {
 		os.Exit(runLeave(os.Args[2:], os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "uninstall" {
+		os.Exit(runUninstall(os.Args[2:], os.Stdout, os.Stderr))
 	}
 
 	// Creation of version flag.
@@ -182,6 +187,17 @@ func main() {
 		"on Linux, run jobs as your own user even when bubblewrap is installed",
 	)
 
+	jobCPUs := flag.Int(
+		"job-cpus",
+		0,
+		"CPUs each sandboxed job may use (0 = half of this machine, -1 = no limit)",
+	)
+	jobMemoryMB := flag.Int(
+		"job-memory-mb",
+		0,
+		"memory in MB each sandboxed job may use (0 = half of this machine, -1 = no limit)",
+	)
+
 	// Replaces the default help output with Relay-specific usage information and an example showing how to join a pool.
 	flag.Usage = func() {
 		printUsage(flag.CommandLine.Output(), flag.CommandLine)
@@ -189,6 +205,11 @@ func main() {
 
 	// Makes the 'flag' package inspect command-line arguments.
 	flag.Parse()
+
+	if flag.NArg() > 0 {
+		fmt.Fprintf(os.Stderr, "relay-agent: unknown command %q; the commands are leave and uninstall, run relay-agent -h for options\n", flag.Arg(0))
+		os.Exit(2)
+	}
 
 	// Prints the version and exits if the --version flag is passed.
 	if *version {
@@ -250,12 +271,24 @@ func main() {
 	case err != nil:
 		log.Printf("%v, jobs will run without a sandbox", err)
 	case sandbox != nil:
+		limits := agent.DefaultLimits(node)
+		if *jobCPUs != 0 {
+			limits.CPUs = max(*jobCPUs, 0)
+		}
+		if *jobMemoryMB != 0 {
+			limits.MemBytes = int64(max(*jobMemoryMB, 0)) << 20
+		}
+		how := sandbox.SetLimits(limits)
 		a.UseSandbox(sandbox)
 		log.Print("jobs run in a bubblewrap sandbox: their own folder, no other files of yours and no network")
+		log.Print(how)
 	}
 	if err := a.Run(ctx, 10*time.Second); err != nil && ctx.Err() == nil {
-		if reportExit(os.Stderr, err) {
-			os.Exit(1)
+		if code, handled := reportExit(os.Stderr, err); handled {
+			if code != 0 {
+				os.Exit(code)
+			}
+			return
 		}
 		log.Fatal(err)
 	}
