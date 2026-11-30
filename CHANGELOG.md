@@ -19,6 +19,11 @@ without a pull request link their commit instead.
   so the log in place holds only the token that works. The position the
   startup service reads its token from also moves with the log.
   ([#200](https://github.com/cachebag/relay/issues/200))
+- **`relay contribute stop` stops the agent on Windows from any terminal.**
+  It sent only Ctrl+Break, which Windows delivers just to processes on the
+  same console, so stopping an agent started from another terminal failed
+  with `[WinError 87] The parameter is incorrect` and left it running. It
+  now falls back to ending the process when Ctrl+Break can't be delivered.
 ### Added
 
 - **`relay-agent uninstall`** removes everything the agent put on the
