@@ -132,10 +132,12 @@ Every other command works on the pool you are logged in to (`relay login`), and 
 
 ## Rotate the join token
 
-`relay pool rotate-token` prints the same contributor command and address hint
-when applicable. After rotating, distribute the new join token and restart
-contributor agents, since the old join token no longer works. Never share the
-server or pool admin token with contributors.
+`relay pool rotate-token` rotates the pool you are logged in to, or the one
+given with `--pool`, and says which pool it rotated. It prints the same
+contributor command and address hint when applicable. After rotating,
+distribute the new join token and restart contributor agents, since the old
+join token no longer works. Never share the server or pool admin token with
+contributors.
 
 ## Delete a pool
 

@@ -249,10 +249,19 @@ def run_rotate_token(args) -> None:
         rotated = rotate(args.scheduler, pool_id, admin_token)
         new_token = rotated["token"]
     except httpx.HTTPStatusError as e:
+        if e.response.status_code == 404 and not args.pool:
+            raise SystemExit(
+                f"rotation failed: pool {pool_id} from your saved login isn't on "
+                f"{args.scheduler}; pass --pool <pool id>, or run relay use to "
+                "switch to the right pool"
+            )
+        if e.response.status_code == 404:
+            raise SystemExit(f"rotation failed: no pool {pool_id} on {args.scheduler}")
         raise SystemExit(
             f"rotation failed: {e.response.status_code} {e.response.text.strip()}"
         )
 
+    print(f"rotated the join token of pool {pool_id}")
     print(f"new join token: {new_token}")
     print("the old join token no longer works.")
     print("restart every contributor's agent with the new token:")

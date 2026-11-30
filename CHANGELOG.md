@@ -67,6 +67,11 @@ without a pull request link their commit instead.
   before pool admin tokens sends none, and `relay pool create` crashed with
   `KeyError: 'admin_token'` after printing the join token. It now prints the
   rest of the invite and notes that no pool admin token came back.
+- **`relay pool rotate-token` says which pool it rotates.** Without `--pool`
+  it used the saved login's pool without saying so, and a stale login failed
+  with a bare `404 pool not found`. It now names the pool it rotated, and a
+  404 says the saved login's pool isn't on that scheduler and to pass
+  `--pool` or switch with `relay use`.
 ### Added
 
 - **`relay pool delete <name-or-id>`** deletes a pool that has no machines
