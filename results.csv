@@ -87,5 +87,5 @@ ST-025,Abdoul Bah,Pass,2026-11-19,v0.3.4,"Stopped scheduler and copied only rela
 ST-026,Abdoul Bah,Pass,2026-11-19,v0.3.4,"Used my gaming PC as the fresh setup, followed the docs/SETUP.md guide online"
 ST-027,Abdoul Bah,Pass,2026-11-19,v0.3.4,docs/api.md matches a script i ran to test all of the apis
 ST-028,Abdoul Bah,Pass,2026-11-19,v0.3.4,"go test ./... all ok, ruff All checks passed, pytest 380 passed 0 failed"
-ST-029,Abdoul Bah,Pass,2026-11-29,fix/196-uninstall,"Re-tested on the fix branch (PR #210 open, not merged yet), see https://github.com/cachebag/relay/issues/196"
+ST-029,Abdoul Bah,Pass,2026-11-29,test-plan-bug-patch@9048314,"Rerun by Akrm on Arch Linux after the fix for #196. relay-agent uninstall left the pool, removed the agent's cache folder and left no files behind; the node was gone from relay nodes. An unknown word is now refused with exit 2. One-command install passed in the first run (see ST-010)"
 ST-030,Abdoul Bah,Pass,2026-11-29,fix/license,"Re-tested on the fix branch (PR open, not merged yet), LICENSE file added"
