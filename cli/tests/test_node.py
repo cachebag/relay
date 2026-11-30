@@ -43,7 +43,9 @@ def test_remove_with_yes_sends_bearer(monkeypatch, capsys):
     node.run_remove(remove_args(yes=True))
 
     assert seen == [("DELETE", "http://test/pools/pool1/nodes/n1", "Bearer admintok")]
-    assert "removed machine n1 from pool pool1" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "removed machine n1 from pool pool1" in out
+    assert "any unfinished jobs it had went back to the queue" in out
 
 
 def test_remove_aborts_on_wrong_name(monkeypatch):

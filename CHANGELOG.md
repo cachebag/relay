@@ -59,6 +59,10 @@ without a pull request link their commit instead.
 - **`relay nodes` has an `OWNER` column.** The scheduler sends each node's
   owner and the dashboard shows it, but `relay nodes` left it out. It now
   shows it after the node ID, with `-` for a node nobody earns credits from.
+- **`relay node remove` no longer claims jobs went back to the queue.** It
+  said the machine's unfinished jobs were requeued even when it had none.
+  The scheduler doesn't say how many there were, so `relay node remove` and
+  the dashboard now say any unfinished jobs it had went back.
 ### Added
 
 - **`relay pool delete <name-or-id>`** deletes a pool that has no machines
