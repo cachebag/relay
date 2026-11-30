@@ -77,6 +77,7 @@ without a pull request link their commit instead.
   so a token piped in on Windows was never read and the command hung, and
   an empty stdin ended in a traceback. Without a terminal they now read one
   line from stdin, and exit with a message when there is nothing to read.
+
 ### Added
 
 - **`relay pool delete <name-or-id>`** deletes a pool that has no machines

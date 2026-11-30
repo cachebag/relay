@@ -482,7 +482,7 @@ def test_delete_confirmed_by_name(monkeypatch):
     monkeypatch.setattr(
         pool.httpx, "Client", lambda **kw: mock_client(delete_handler(seen))
     )
-    monkeypatch.setattr("builtins.input", lambda _: "lab")
+    monkeypatch.setattr(pool, "ask", lambda _: "lab")
     pool.run_delete(delete_args("p1", yes=False))
     assert seen[-1][:2] == ("DELETE", "/pools/p1")
 
@@ -492,7 +492,7 @@ def test_delete_aborts_on_wrong_name(monkeypatch):
     monkeypatch.setattr(
         pool.httpx, "Client", lambda **kw: mock_client(delete_handler(seen))
     )
-    monkeypatch.setattr("builtins.input", lambda _: "wrong")
+    monkeypatch.setattr(pool, "ask", lambda _: "wrong")
     with pytest.raises(SystemExit):
         pool.run_delete(delete_args("lab", yes=False))
     assert [m for m, _, _ in seen] == ["GET"]
