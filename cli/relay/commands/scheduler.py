@@ -120,6 +120,20 @@ def start_fresh_log() -> Path | None:
     return procs.rotate(NAME)
 
 
+def logged_admin_token() -> str:
+    """The last server admin token in relayd.log, or "" if there is none.
+
+    relayd prints it only on a database's first start, and the log is moved
+    aside when relay.db is gone, so this is the token of the database in use.
+    """
+    try:
+        text = procs.log_path(NAME).read_text(errors="replace")
+    except OSError:
+        return ""
+    tokens = re.findall(r"server admin token: (\S+)", text)
+    return tokens[-1] if tokens else ""
+
+
 def run_start(args) -> None:
     try:
         managed = services.installed()
@@ -189,6 +203,8 @@ def run_start(args) -> None:
         ),
         "server admin token:",
     )
+    if not token and not profile.server().get("admin_token"):
+        token = logged_admin_token()
     if token:
         profile.save_server(admin_token=token)
     public_url = after(found.get("relayd public address:"), "relayd public address:")
@@ -215,7 +231,8 @@ def run_start(args) -> None:
         print("  server admin token: already saved")
     else:
         print(
-            "  server admin token: not seen in the log; pass --admin-token to relay pool create"
+            "  server admin token: not saved and not in the log; "
+            f"run relayd --new-admin-token in {profile.config_dir()} for a new one"
         )
     print(f"  log: {procs.log_path(NAME)}")
     if rotated is not None:
@@ -340,6 +357,10 @@ def start_service(args, existing: bool) -> None:
             "service did not start; check its log and the service manager"
         )
     capture_service_output(start_at)
+    if not profile.server().get("admin_token"):
+        token = logged_admin_token()
+        if token:
+            profile.save_server(admin_token=token)
     public_url = after(found.get("relayd public address:"), "relayd public address:")
     print(f"  local address:   {address}")
     if public_url:

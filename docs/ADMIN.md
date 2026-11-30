@@ -13,7 +13,7 @@ relay install              # downloads relayd and relay-agent for this machine
 relay scheduler start      # runs relayd in the background on :8080
 ```
 
-`start` keeps the server admin token that `relayd` prints on first start, so `relay pool create` and the dashboard use it without being asked. `relay scheduler status` shows the address and whether it's running, `relay scheduler stop` stops it, and the log is `relayd.log` in your relay config folder. Add `--public` for an address that works from any network; see [TAILSCALE.md](TAILSCALE.md).
+`start` keeps the server admin token that `relayd` prints on first start, so `relay pool create` and the dashboard use it without being asked. If your relay config loses it, the next `start` reads it back from `relayd.log`. `relay scheduler status` shows the address and whether it's running, `relay scheduler stop` stops it, and the log is `relayd.log` in your relay config folder. Add `--public` for an address that works from any network; see [TAILSCALE.md](TAILSCALE.md).
 
 Delete `relay.db` and start the scheduler again and create a new scheduler: a new database, a
 new server admin token, and a new `relayd.log`. The log of the database you

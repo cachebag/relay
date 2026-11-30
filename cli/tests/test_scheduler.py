@@ -215,6 +215,32 @@ def test_second_start_does_not_wait_for_a_token_line(
     assert slept == []
 
 
+def test_restart_recovers_a_lost_token_from_the_log(cfg, fake_relayd, capsys):
+    scheduler.run_start(ns())
+    scheduler.run_stop(ns())
+    profile.save_server(admin_token="")
+    capsys.readouterr()
+    scheduler.run_start(ns())
+    assert "server admin token saved" in capsys.readouterr().out
+    assert profile.server()["admin_token"] == "sat123"
+
+
+def test_restart_keeps_the_saved_token(cfg, fake_relayd, capsys):
+    scheduler.run_start(ns())
+    scheduler.run_stop(ns())
+    profile.save_server(admin_token="replaced")
+    scheduler.run_start(ns())
+    assert "already saved" in capsys.readouterr().out
+    assert profile.server()["admin_token"] == "replaced"
+
+
+def test_restart_without_a_token_anywhere_says_how_to_get_one(cfg, fake_relayd, capsys):
+    (cfg / "seen-once").write_text("")
+    scheduler.run_start(ns())
+    assert "relayd --new-admin-token" in capsys.readouterr().out
+    assert not profile.server().get("admin_token")
+
+
 def test_start_public_warms_the_certificate(cfg, fake_relayd, no_warm_up, monkeypatch):
     monkeypatch.setenv("TS_AUTHKEY", "tskey-auth-x")
     scheduler.run_start(ns(public=True))
@@ -400,6 +426,33 @@ def test_service_start_rotates_log_and_keeps_position(
     assert profile.server()["admin_token"] == "new-token"
     assert services.log_offset() == 0
     assert "previous log" in out
+
+
+def test_service_restart_recovers_a_lost_token_from_the_log(cfg, monkeypatch):
+    (cfg / "relayd-service.json").write_text(
+        json.dumps(
+            {
+                "platform": services._platform(),
+                "argv": ["relayd", "--port", "8080"],
+                "log_offset": 100,
+            }
+        )
+    )
+    procs.log_path("relayd").write_text("server admin token: first-token\n")
+    service = {"state": "inactive"}
+
+    def start():
+        service["state"] = "active"
+        with procs.log_path("relayd").open("a") as log:
+            log.write("relayd listening on :8080\n")
+
+    monkeypatch.setattr(services, "installed", lambda: True)
+    monkeypatch.setattr(services, "state", lambda: service["state"])
+    monkeypatch.setattr(services, "start", start)
+
+    scheduler.run_start(ns(service=True))
+
+    assert profile.server()["admin_token"] == "first-token"
 
 
 def test_service_install_rotates_stale_log(cfg, monkeypatch, capsys):
