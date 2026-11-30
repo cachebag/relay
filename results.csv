@@ -46,7 +46,7 @@ IT-014,Rylan van de Wetering,Pass,2026-11-19,v0.3.4,
 IT-015,Rylan van de Wetering,Pass,2026-11-29,test-plan-bug-patch@9048314,Rerun by Akrm on macOS after the fix. relay login with no token says 'pool token is required; use --pool-token or enter a token when prompted' and exits 1
 IT-016,Rylan van de Wetering,Pass,2026-11-20,v0.3.4,
 IT-017,Rylan van de Wetering,Pass,2026-11-20,v0.3.4,
-IT-018,Rylan van de Wetering,Fail,2026-11-29,test-plan-bug-patch@9048314,"Rerun by Akrm on macOS after the fix. relay nodes now explains the rotation and how to get a new invite, but jobs, credits, status, logs and fetch still print a traceback on the 403, and submit only says the token is invalid"
+IT-018,Rylan van de Wetering,Pass,2026-11-29,test-plan-bug-patch@a2bbc6b,"Rerun by Akrm on macOS after the fix in #226. With a rotated token, relay nodes, jobs, credits, status, logs, fetch and submit all say the pool token was rotated and to ask the admin for the new invite, and exit 1"
 IT-019,Rylan van de Wetering,Pass,2026-11-20,v0.3.4,
 IT-020,Rylan van de Wetering,Pass,2026-11-20,v0.3.4,
 IT-021,Rylan van de Wetering,Pass,2026-11-20,v0.3.4,
