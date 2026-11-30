@@ -23,6 +23,7 @@ type PoolStore interface {
 	SetToken(ctx context.Context, id, token string) error
 	SetAdminTokenHash(ctx context.Context, id, hash string) error
 	AdminTokenHash(ctx context.Context, id string) (string, error)
+	Delete(ctx context.Context, id string) error
 }
 
 // HashToken returns the hex-encoded SHA-256 of s.

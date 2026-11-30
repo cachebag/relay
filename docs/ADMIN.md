@@ -137,6 +137,16 @@ when applicable. After rotating, distribute the new join token and restart
 contributor agents, since the old join token no longer works. Never share the
 server or pool admin token with contributors.
 
+## Delete a pool
+
+```sh
+relay pool delete my-pool --admin-token <server admin token>
+```
+
+This takes the pool's name or ID and asks you to type the name to confirm, unless you pass `--yes`. Like creating a pool, it needs the server admin token, from `--admin-token` or `RELAY_ADMIN_TOKEN`.
+
+Only an empty pool can be deleted. The scheduler refuses a pool that still has machines, online or offline, or jobs that haven't finished. Take each machine out with `relay node remove <node-id>` and wait for its jobs to finish, then delete it. Its join and admin tokens stop working right away.
+
 ## Run relayd on the internet
 
 Contributors on other networks can't reach a scheduler on your laptop. `relayd --public` gets it a public `https://` address through [Tailscale Funnel](https://tailscale.com/kb/1223/funnel). No router changes, no domain, no certificate, and nothing to install on contributors' machines. Only you need a Tailscale account, and the free plan is enough.

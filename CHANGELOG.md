@@ -26,6 +26,11 @@ without a pull request link their commit instead.
   now falls back to ending the process when Ctrl+Break can't be delivered.
 ### Added
 
+- **`relay pool delete <name-or-id>`** deletes a pool that has no machines
+  and no unfinished jobs, so an unused pool no longer means deleting
+  `relay.db`. It needs the server admin token and calls the new
+  `DELETE /pools/{id}`, which answers `409` for a pool that isn't empty.
+  ([#202](https://github.com/cachebag/relay/issues/202))
 - **`relay-agent uninstall`** removes everything the agent put on the
   machine (FR-29), optionally leaving the pool first, and lists what it
   removed. ([#196](https://github.com/cachebag/relay/issues/196))

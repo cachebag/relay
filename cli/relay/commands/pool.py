@@ -77,6 +77,17 @@ def register(sub) -> None:
     r.add_argument("--yes", action="store_true", help="skip the name confirmation")
     r.set_defaults(func=run_rotate_token)
 
+    d = ps.add_parser(
+        "delete", help="delete a pool with no machines or unfinished jobs"
+    )
+    d.add_argument("pool", help="pool name or id")
+    d.add_argument(
+        "--admin-token",
+        help="server admin token printed by relayd (defaults to $RELAY_ADMIN_TOKEN)",
+    )
+    d.add_argument("--yes", action="store_true", help="skip the name confirmation")
+    d.set_defaults(func=run_delete)
+
 
 def server_admin_token(flag: str | None) -> str:
     """The server admin token from the flag or the environment, or exit 1."""
@@ -243,3 +254,59 @@ def run_rotate_token(args) -> None:
     print("the old join token no longer works.")
     print("restart every contributor's agent with the new token:")
     print_agent_invite(args.scheduler, new_token, rotated.get("public_url") or "")
+
+
+def list_pools(
+    scheduler: str, admin_token: str, client: httpx.Client | None = None
+) -> list[dict]:
+    client = client or httpx.Client(timeout=5)
+    r = client.get(f"{scheduler}/pools", headers=profile.bearer(admin_token))
+    r.raise_for_status()
+    return r.json()
+
+
+def delete(
+    scheduler: str, pool_id: str, admin_token: str, client: httpx.Client | None = None
+) -> None:
+    client = client or httpx.Client(timeout=5)
+    r = client.delete(
+        f"{scheduler}/pools/{pool_id}", headers=profile.bearer(admin_token)
+    )
+    r.raise_for_status()
+
+
+def find_pool(pools: list[dict], wanted: str) -> dict:
+    """The pool whose ID or name is wanted. An ID wins over a name."""
+    for p in pools:
+        if p["id"] == wanted:
+            return p
+    named = [p for p in pools if p["name"] == wanted]
+    if not named:
+        raise SystemExit(f"no pool {wanted} on this scheduler")
+    if len(named) > 1:
+        ids = ", ".join(p["id"] for p in named)
+        raise SystemExit(f"more than one pool is named {wanted}; pass its id: {ids}")
+    return named[0]
+
+
+def run_delete(args) -> None:
+    scheduler = create_scheduler(args)
+    if not scheduler:
+        raise SystemExit(NO_SERVER_HINT)
+    admin_token = server_admin_token(args.admin_token)
+    client = httpx.Client(timeout=5)
+
+    try:
+        p = find_pool(list_pools(scheduler, admin_token, client), args.pool)
+        if not args.yes:
+            confirm_pool(p["id"], p["name"], "deletion")
+        delete(scheduler, p["id"], admin_token, client)
+    except httpx.HTTPStatusError as e:
+        code = e.response.status_code
+        if code == 401:
+            raise SystemExit("delete failed: the server admin token was rejected")
+        if code == 404:
+            raise SystemExit(f"delete failed: no pool {args.pool} on this scheduler")
+        raise SystemExit(f"delete failed: {code} {e.response.text.strip()}")
+
+    print(f"deleted pool {p['name']} ({p['id']})")

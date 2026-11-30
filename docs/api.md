@@ -10,6 +10,7 @@ The API currently supports:
 - Pool listing
 - Pool lookup by token
 - Pool join-token rotation
+- Pool deletion
 - Pool credit balances
 - Node heartbeats
 - Node listing
@@ -298,6 +299,61 @@ If the pool does not exist:
 ```
 
 If the pool cannot be retrieved or updated:
+
+```text
+500 Internal Server Error
+```
+
+## Delete a Pool
+
+### DELETE /pools/{id}
+
+Deletes a pool that has no machines and no unfinished jobs. Server admin only, the same as creating one.
+
+`relay pool delete <name-or-id>` calls this endpoint.
+
+A pool with any registered node, online or offline, or any job that is `queued`, `assigned` or `running` is refused. Remove its machines with `DELETE /pools/{id}/nodes/{node_id}` and let its jobs finish first. Finished jobs and credit entries stay in `relay.db`, but nothing can read them once the pool is gone.
+
+The pool's join and admin tokens stop working immediately.
+
+#### Request
+
+```http
+DELETE /pools/pool-id
+Authorization: Bearer <server-admin-token>
+```
+
+No request body is required.
+
+#### Success Response
+
+Status:
+
+```text
+204 No Content
+```
+
+#### Error Responses
+
+If the server admin token is missing or wrong:
+
+```text
+401 Unauthorized
+```
+
+If the pool does not exist:
+
+```text
+404 Not Found
+```
+
+If the pool still has machines or unfinished jobs:
+
+```text
+409 Conflict
+```
+
+If the pool, its machines or its jobs cannot be read, or the pool cannot be deleted:
 
 ```text
 500 Internal Server Error

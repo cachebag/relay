@@ -221,6 +221,21 @@ func (s *SQLitePools) AdminTokenHash(ctx context.Context, id string) (string, er
 	return hash, err
 }
 
+func (s *SQLitePools) Delete(ctx context.Context, id string) error {
+	result, err := s.db.ExecContext(ctx, `DELETE FROM pools WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func (s *SQLitePools) WasRotated(ctx context.Context, token string) (bool, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx,
