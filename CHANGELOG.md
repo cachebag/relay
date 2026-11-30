@@ -24,6 +24,11 @@ without a pull request link their commit instead.
   same console, so stopping an agent started from another terminal failed
   with `[WinError 87] The parameter is incorrect` and left it running. It
   now falls back to ending the process when Ctrl+Break can't be delivered.
+- **`tools/resetdb` deletes the database `relay scheduler start` uses.**
+  `-db` defaulted to `relay.db` in the current directory, but the scheduler
+  the CLI starts keeps its database in the config folder, so running the
+  documented reset from the repo root deleted nothing. `-db` now defaults to
+  `relay.db` in the config folder.
 ### Added
 
 - **`relay-agent uninstall`** removes everything the agent put on the

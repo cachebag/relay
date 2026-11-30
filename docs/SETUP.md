@@ -124,13 +124,13 @@ Both will say "no tests" right now. That's expected.
 
 ## Resetting your local database
 
-`relayd` stores nodes, pools, and jobs in `relay.db` in whatever directory you run it from. To wipe it and start clean, stop `relayd` and run from the repo root:
+`relayd` stores nodes, pools, and jobs in `relay.db`. Started by `relay scheduler start`, it keeps it in the config folder (`~/.config/relay` on Linux, `~/Library/Application Support/relay` on macOS, `%AppData%\relay` on Windows); run by hand, in whatever directory you start it from. To wipe the config folder's database and start clean, stop `relayd` and run from the repo root:
 
 ```
 go run ./tools/resetdb
 ```
 
-It asks for confirmation, then deletes `relay.db` and its `-wal`/`-shm` files. Flags: `-db <path>` for a different database, `-y` to skip the prompt, `-port <n>` if `relayd` isn't on 8080, and `-force` to skip the "is relayd still running" check.
+It asks for confirmation, then deletes `relay.db` and its `-wal`/`-shm` files. Flags: `-db <path>` for a different database, such as `-db relay.db` for one `relayd` made in the current directory, `-y` to skip the prompt, `-port <n>` if `relayd` isn't on 8080, and `-force` to skip the "is relayd still running" check.
 
 This is a dev-only tool. It is not part of any release binary or the `relay` CLI.
 
