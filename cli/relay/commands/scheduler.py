@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from relay import binaries, procs, profile, services
+from relay import admintoken, binaries, procs, profile, services
 
 NAME = "relayd"
 TAILSCALE_STEPS = (
@@ -105,7 +105,7 @@ def after(line: str | None, prefix: str) -> str:
 
 def database_path() -> Path:
     """Path to the database relayd opens."""
-    return profile.config_dir() / "relay.db"
+    return admintoken.database_path()
 
 
 def start_fresh_log() -> Path | None:
@@ -189,8 +189,13 @@ def run_start(args) -> None:
         ),
         "server admin token:",
     )
+    recovered = ""
     if token:
         profile.save_server(admin_token=token)
+    elif admintoken.needs_recovery(profile.server().get("admin_token") or ""):
+        token, recovered = admintoken.recover()
+        if token:
+            profile.save_server(admin_token=token)
     public_url = after(found.get("relayd public address:"), "relayd public address:")
     if public_url:
         profile.save_server(public_url=public_url)
@@ -209,13 +214,19 @@ def run_start(args) -> None:
             print(
                 "  public address:  not up yet; check relay scheduler status in a minute"
             )
-    if token:
+    if recovered:
+        print(
+            f"  server admin token: recovered from {recovered};"
+            " relay pool create and the dashboard use it"
+        )
+    elif token:
         print("  server admin token saved; relay pool create and the dashboard use it")
     elif profile.server().get("admin_token"):
         print("  server admin token: already saved")
     else:
         print(
-            "  server admin token: not seen in the log; pass --admin-token to relay pool create"
+            "  server admin token: not seen in the log; pass --admin-token to"
+            " relay pool create, or run relayd --new-admin-token for a new one"
         )
     print(f"  log: {procs.log_path(NAME)}")
     if rotated is not None:
@@ -375,11 +386,16 @@ def capture_service_output(start_at: int | None = None) -> None:
                     if url_match:
                         public_url = url_match.group(1)
     except FileNotFoundError:
-        return
+        pass
     srv = profile.server()
+    saved = srv.get("admin_token") or ""
+    recovered = False
+    if not token and admintoken.needs_recovery(saved):
+        token, _ = admintoken.recover()
+        recovered = bool(token)
     updates = {}
-    new_token = token and not services.token_was_captured(token)
-    if new_token and token != srv.get("admin_token"):
+    new_token = bool(token) and not services.token_was_captured(token)
+    if (recovered or new_token) and token != saved:
         updates["admin_token"] = token
     if public_url and public_url != srv.get("public_url"):
         updates["public_url"] = public_url
@@ -447,6 +463,11 @@ def run_status(args) -> None:
         raise SystemExit(f"relay scheduler: {exc}") from exc
     pid = procs.running(NAME)
     srv = profile.server()
+    if admintoken.needs_recovery(srv.get("admin_token") or ""):
+        found_token, _ = admintoken.recover()
+        if found_token:
+            profile.save_server(admin_token=found_token)
+            srv = profile.server()
     if pid is None:
         print("relayd is not running")
     else:
@@ -468,7 +489,7 @@ def run_status(args) -> None:
 
 def run_backup(args) -> None:
     server = profile.server()
-    token = os.environ.get("RELAY_ADMIN_TOKEN") or server.get("admin_token")
+    token = os.environ.get("RELAY_ADMIN_TOKEN") or admintoken.saved_or_recover()
     if not token:
         raise SystemExit(
             "relay scheduler backup: no server admin token saved; "
@@ -602,5 +623,14 @@ def run_restore(args) -> None:
         side = Path(f"{dest}{suffix}")
         if side.exists():
             side.unlink()
+
+    if admintoken.drop_stale_token_file(dest):
+        print(
+            f"  removed the old {admintoken.TOKEN_FILE},"
+            " which belonged to the database that was replaced"
+        )
+    saved = profile.server().get("admin_token") or ""
+    if saved and not admintoken.matches(saved, dest):
+        profile.save_server(admin_token="")
 
     print(f"database restored from {source} to {dest}")

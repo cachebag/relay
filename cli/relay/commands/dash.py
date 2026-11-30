@@ -1,6 +1,6 @@
 import os
 
-from relay import profile
+from relay import admintoken
 
 
 def register(sub) -> None:
@@ -19,7 +19,7 @@ def run(args) -> None:
     admin_token = (
         getattr(args, "admin_token", None)
         or os.environ.get("RELAY_ADMIN_TOKEN")
-        or profile.server().get("admin_token")
+        or admintoken.saved_or_recover()
     )
     DashApp(
         args.scheduler,

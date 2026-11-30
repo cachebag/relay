@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 import sqlite3
 from contextlib import closing
@@ -6,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from relay import procs, profile, services
+from relay import admintoken, procs, profile, services
 from relay.commands import pool, scheduler
 
 
@@ -584,3 +585,252 @@ def test_restore_replaces_database_when_stopped(cfg, monkeypatch, capsys):
     assert not (cfg / "relay.db-wal").exists()
     assert not (cfg / "relay.db-shm").exists()
     assert "database restored" in capsys.readouterr().out
+
+
+def database_with_token(cfg, token):
+    """relay.db with recieved-token's hash"""
+    (cfg / "relay.db").write_bytes(b"")
+    with closing(sqlite3.connect(cfg / "relay.db")) as database:
+        database.execute(
+            "CREATE TABLE IF NOT EXISTS server ("
+            "key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+        )
+        database.execute(
+            "INSERT INTO server (key, value) VALUES ('admin_token_hash', ?)",
+            (hashlib.sha256(token.encode()).hexdigest(),),
+        )
+        database.commit()
+
+
+def silent_relayd(monkeypatch):
+    """A relayd with a database that already has a token and only prints that it
+    is listening. Does not print admin token"""
+    alive = {"pid": None}
+
+    def start(name, argv, env=None):
+        with open(procs.log_path(name), "a") as log:
+            log.write("relayd listening on :" + argv[argv.index("--port") + 1] + "\n")
+        alive["pid"] = 4242
+        return 4242
+
+    monkeypatch.setattr(procs, "start", start)
+    monkeypatch.setattr(procs, "running", lambda name: alive.get("pid"))
+    monkeypatch.setattr(
+        procs, "stop", lambda name, timeout=5.0: alive.pop("pid", None) is not None
+    )
+
+
+def test_start_recovers_token_from_token_file(
+    cfg, monkeypatch, capsys
+):
+    database_with_token(cfg, "example-admin-token")
+    (cfg / "admin-token").write_text("example-admin-token\n")
+    silent_relayd(monkeypatch)
+
+    scheduler.run_start(ns())
+
+    out = capsys.readouterr().out
+    assert profile.server()["admin_token"] == "example-admin-token"
+    assert "recovered from the token file (admin-token)" in out
+    assert pool.server_admin_token(None) == "example-admin-token"
+
+
+def test_stop_start_cycle_keeps_recovered_token(cfg, monkeypatch, capsys):
+    database_with_token(cfg, "example-admin-token")
+    (cfg / "admin-token").write_text("example-admin-token\n")
+    silent_relayd(monkeypatch)
+
+    scheduler.run_start(ns())
+    assert "recovered from the token file" in capsys.readouterr().out
+
+    scheduler.run_stop(ns())
+    capsys.readouterr()
+    scheduler.run_start(ns())
+
+    out = capsys.readouterr().out
+    assert "relayd running" in out
+    assert "server admin token: already saved" in out
+    assert profile.server()["admin_token"] == "example-admin-token"
+
+
+def test_start_recovers_legacy_databases_token_from_log(
+    cfg, monkeypatch, capsys
+):
+    database_with_token(cfg, "legacy-token")
+    procs.log_path("relayd").write_text(
+        "server admin token: legacy-token\n"
+        "warning: the server admin token is shown only once. Save it now.\n"
+    )
+    silent_relayd(monkeypatch)
+
+    scheduler.run_start(ns())
+
+    out = capsys.readouterr().out
+    assert profile.server()["admin_token"] == "legacy-token"
+    assert "recovered from the log (relayd.log)" in out
+
+
+def test_start_never_saves_token_rejected_by_database(cfg, monkeypatch, capsys):
+    database_with_token(cfg, "current-token")
+    (cfg / "admin-token").write_text("gone-token\n")
+    procs.log_path("relayd").write_text("server admin token: gone-token\n")
+    silent_relayd(monkeypatch)
+
+    scheduler.run_start(ns())
+
+    out = capsys.readouterr().out
+    assert "admin_token" not in profile.server()
+    assert "not seen in the log" in out and "relayd --new-admin-token" in out
+
+
+def test_status_finds_token_after_stop_start_cycle(cfg, monkeypatch, capsys):
+    database_with_token(cfg, "example-admin-token")
+    (cfg / "admin-token").write_text("example-admin-token\n")
+    silent_relayd(monkeypatch)
+    scheduler.run_start(ns())
+    scheduler.run_stop(ns())
+    profile.save_server(admin_token="")
+    capsys.readouterr()
+
+    scheduler.run_status(ns())
+
+    out = capsys.readouterr().out
+    assert "admin token:     saved" in out
+    assert profile.server()["admin_token"] == "example-admin-token"
+
+
+def test_service_status_recovers_token(cfg, monkeypatch, capsys):
+    database_with_token(cfg, "service-token")
+    (cfg / "admin-token").write_text("service-token\n")
+    procs.log_path("relayd").write_text("relayd listening on :8080\n")
+    captured = []
+
+    monkeypatch.setattr(services, "installed", lambda: True)
+    monkeypatch.setattr(services, "state", lambda: "active")
+    monkeypatch.setattr(services, "configuration", lambda: ["relayd", "--port", "8080"])
+    monkeypatch.setattr(services, "log_offset", lambda: 0)
+    monkeypatch.setattr(services, "token_was_captured", lambda token: False)
+    monkeypatch.setattr(
+        services, "remember_captured_token", lambda token: captured.append(token)
+    )
+
+    scheduler.run_status(ns())
+
+    out = capsys.readouterr().out
+    assert profile.server()["admin_token"] == "service-token"
+    assert captured == ["service-token"]
+    assert "admin token:     saved" in out
+
+
+def backup_database(path, token=None):
+    with closing(sqlite3.connect(path)) as database:
+        database.executescript("""
+            CREATE TABLE nodes (
+                id TEXT, hostname TEXT, os TEXT, arch TEXT,
+                cpus INTEGER, mem_bytes INTEGER, last_seen INTEGER
+            );
+            CREATE TABLE pools (
+                id TEXT, name TEXT, token TEXT, created_at INTEGER
+            );
+            CREATE TABLE jobs (
+                id TEXT, command TEXT, status TEXT,
+                node_id TEXT, attempts INTEGER, created_at INTEGER
+            );
+            CREATE TABLE server (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        """)
+        if token:
+            database.execute(
+                "INSERT INTO server (key, value) VALUES ('admin_token_hash', ?)",
+                (hashlib.sha256(token.encode()).hexdigest(),),
+            )
+        database.commit()
+
+
+def restore_args(cfg, monkeypatch, source):
+    monkeypatch.setattr(procs, "running", lambda name: None)
+    monkeypatch.setattr(services, "installed", lambda: False)
+    parser = argparse.ArgumentParser()
+    scheduler.register(parser.add_subparsers(dest="command", required=True))
+    return parser.parse_args(["scheduler", "restore", str(source)])
+
+
+def test_restore_drops_token_file_from_another_database(cfg, monkeypatch, capsys):
+    source = cfg / "backup.db"
+    backup_database(source, token="backup-token")
+    (cfg / "admin-token").write_text("old-database-token\n")
+    profile.save_server(admin_token="old-database-token")
+
+    scheduler.run_restore(restore_args(cfg, monkeypatch, source))
+
+    out = capsys.readouterr().out
+    assert not (cfg / "admin-token").exists()
+    assert "removed the old admin-token" in out
+    assert not profile.server().get("admin_token")
+    assert admintoken.recover() == ("", "")
+
+
+def test_restore_keeps_token_file_that_still_works(cfg, monkeypatch, capsys):
+    source = cfg / "backup.db"
+    backup_database(source, token="backup-token")
+    (cfg / "admin-token").write_text("backup-token\n")
+    profile.save_server(admin_token="backup-token")
+
+    scheduler.run_restore(restore_args(cfg, monkeypatch, source))
+
+    out = capsys.readouterr().out
+    assert (cfg / "admin-token").read_text().strip() == "backup-token"
+    assert profile.server()["admin_token"] == "backup-token"
+    assert "removed the old admin-token" not in out
+    assert admintoken.recover() == (
+        "backup-token",
+        "the token file (admin-token)",
+    )
+
+
+def test_start_and_status_replace_stale_saved_token_after_rotation(
+    cfg, monkeypatch, capsys
+):
+    database_with_token(cfg, "rotated-token")
+    (cfg / "admin-token").write_text("rotated-token\n")
+    profile.save_server(admin_token="stale-token")
+    silent_relayd(monkeypatch)
+
+    scheduler.run_start(ns())
+    out = capsys.readouterr().out
+    assert profile.server()["admin_token"] == "rotated-token"
+    assert "recovered from the token file (admin-token)" in out
+
+    profile.save_server(admin_token="stale-token")
+    scheduler.run_status(ns())
+    out = capsys.readouterr().out
+    assert profile.server()["admin_token"] == "rotated-token"
+    assert "admin token:     saved" in out
+
+
+def test_service_status_recovers_without_log_and_when_already_captured(
+    cfg, monkeypatch, capsys
+):
+    database_with_token(cfg, "service-token")
+    (cfg / "admin-token").write_text("service-token\n")
+    monkeypatch.setattr(services, "installed", lambda: True)
+    monkeypatch.setattr(services, "state", lambda: "active")
+    monkeypatch.setattr(services, "configuration", lambda: ["relayd", "--port", "8080"])
+    monkeypatch.setattr(services, "log_offset", lambda: 0)
+    monkeypatch.setattr(services, "token_was_captured", lambda token: True)
+    monkeypatch.setattr(services, "remember_captured_token", lambda token: None)
+
+    scheduler.run_status(ns())
+
+    out = capsys.readouterr().out
+    assert profile.server()["admin_token"] == "service-token"
+    assert "admin token:     saved" in out
+
+
+def test_pool_create_helper_recovers_token_directly(cfg, monkeypatch):
+    monkeypatch.delenv("RELAY_ADMIN_TOKEN", raising=False)
+    database_with_token(cfg, "direct-token")
+    (cfg / "admin-token").write_text("direct-token\n")
+
+    assert pool.server_admin_token(None) == "direct-token"
+    assert profile.server()["admin_token"] == "direct-token"
+

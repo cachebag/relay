@@ -5,7 +5,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
-from relay import profile
+from relay import admintoken, profile
 
 ADMIN_TOKEN_HINT = (
     "a server admin token is required: pass --admin-token, set RELAY_ADMIN_TOKEN, "
@@ -83,7 +83,7 @@ def server_admin_token(flag: str | None) -> str:
     token = (
         flag
         or os.environ.get("RELAY_ADMIN_TOKEN")
-        or profile.server().get("admin_token")
+        or admintoken.saved_or_recover()
     )
     if not token:
         print(ADMIN_TOKEN_HINT, file=sys.stderr)
