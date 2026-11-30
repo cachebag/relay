@@ -97,6 +97,22 @@ def main() -> None:
             file=sys.stderr,
         )
         sys.exit(1)
+    except httpx.HTTPStatusError as exc:
+        # Any command can meet a join token the scheduler no longer accepts.
+        text = exc.response.text.lower()
+        if exc.response.status_code != 403 or "pool token" not in text:
+            raise
+        if "pool token was rotated" in text:
+            print(
+                "relay: pool token was rotated; ask the admin for the new invite. "
+                "Run 'relay login' with the new token.",
+                file=sys.stderr,
+            )
+        else:
+            print(
+                "relay: invalid pool token. Run 'relay login' again.", file=sys.stderr
+            )
+        sys.exit(1)
     except httpx.TransportError as exc:
         # Timeouts and other network errors get a message, not a traceback.
         print(

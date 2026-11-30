@@ -42,3 +42,36 @@ func TestHeartbeatRotatedVsInvalidToken(t *testing.T) {
 		t.Fatalf("made-up token: got %d %q, want 403 invalid pool token", rec.Code, rec.Body.String())
 	}
 }
+
+// TestRotatedTokenNamedOnEveryPoolEndpoint checks that the endpoints the CLI
+// calls with a join token all say the token was rotated, not just invalid.
+func TestRotatedTokenNamedOnEveryPoolEndpoint(t *testing.T) {
+	ctx := context.Background()
+	pools := store.NewMemPools()
+	if err := pools.Create(ctx, store.Pool{ID: "p1", Name: "lab", Token: "old-token", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := pools.SetToken(ctx, "p1", "new-token"); err != nil {
+		t.Fatal(err)
+	}
+	h := NewHandler(store.NewMem(), pools, store.NewMemJobs(), store.NewMemCredits(), testServer())
+
+	for _, c := range []struct{ method, path, body string }{
+		{http.MethodGet, "/nodes", ""},
+		{http.MethodGet, "/jobs", ""},
+		{http.MethodGet, "/jobs/j1", ""},
+		{http.MethodGet, "/jobs/j1/output", ""},
+		{http.MethodPost, "/jobs", `{"command":["echo"],"submitter":"a"}`},
+		{http.MethodGet, "/pools/p1/credits", ""},
+		{http.MethodDelete, "/nodes/n1", ""},
+	} {
+		req := httptest.NewRequest(c.method, c.path, strings.NewReader(c.body))
+		req.Header.Set("Authorization", "Bearer old-token")
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), store.RotatedTokenMsg) {
+			t.Errorf("%s %s: got %d %q, want 403 with rotated message", c.method, c.path, rec.Code, rec.Body.String())
+		}
+	}
+}

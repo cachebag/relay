@@ -11,6 +11,13 @@ without a pull request link their commit instead.
 
 ### Fixed
 
+- **Every command explains a rotated join token.** After a rotation only
+  `relay nodes` said the token was rotated and how to get a new invite.
+  `relay jobs`, `credits`, `status`, `logs` and `fetch` printed a traceback
+  on the 403, and `relay submit` and `relay-agent leave` were only told the
+  token was invalid. Job submit, leave and credits now use the same token
+  check as the other endpoints, and the CLI reports a rejected join token
+  the same way for every command.
 - **`relay scheduler start` finds the server admin token again after a
   stop and start.** `relayd` prints the token only on a database's first
   start, so once it was gone from the relay config no later start could

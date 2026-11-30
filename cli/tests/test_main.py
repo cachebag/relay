@@ -116,6 +116,41 @@ def test_connection_error_is_friendly(monkeypatch, capsys):
         assert actual["scheduler"] == "http://localhost:8080"
 
 
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (
+            "pool token was rotated; ask the admin for the new invite",
+            (
+                "relay: pool token was rotated; ask the admin for the new invite. "
+                "Run 'relay login' with the new token.\n"
+            ),
+        ),
+        ("invalid pool token", "relay: invalid pool token. Run 'relay login' again.\n"),
+    ],
+)
+def test_rejected_pool_token_is_a_message_for_any_command(
+    monkeypatch, capsys, body, message
+):
+    def command(args):
+        request = httpx.Request("GET", "http://scheduler/jobs")
+        response = httpx.Response(403, text=body + "\n", request=request)
+        raise httpx.HTTPStatusError("403", request=request, response=response)
+
+    monkeypatch.setattr(
+        relay_main.nodes,
+        "register",
+        lambda subparsers: register_test_command(subparsers, command),
+    )
+    monkeypatch.setattr(sys, "argv", ["relay", "test-command"])
+
+    with pytest.raises(SystemExit) as exc:
+        relay_main.main()
+
+    assert exc.value.code == 1
+    assert capsys.readouterr().err == message
+
+
 def test_resolve_survives_submit_argv():
     """`submit` has a positional named `command`, so the subparser's dest must
     not be `command` or resolve() sees the job's argv instead of the name."""
