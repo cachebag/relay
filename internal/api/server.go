@@ -514,7 +514,9 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 				}
 			}
 
-			sort.Slice(queue, func(i, j int) bool {
+			// Stable, like the scheduler's sort, so equal balances keep the
+			// store's created-at order.
+			sort.SliceStable(queue, func(i, j int) bool {
 				a := queue[i]
 				b := queue[j]
 
@@ -528,13 +530,7 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 					bb = v
 				}
 
-				if ab != bb {
-					return ab > bb
-				}
-				if !a.CreatedAt.Equal(b.CreatedAt) {
-					return a.CreatedAt.Before(b.CreatedAt)
-				}
-				return a.ID < b.ID
+				return ab > bb
 			})
 
 			var position int = 0

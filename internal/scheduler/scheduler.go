@@ -148,10 +148,10 @@ func (s *Scheduler) Tick(ctx context.Context, now time.Time) error {
 		poolBalances[j.PoolID] = balances
 	}
 
-	// Highest balance goes first. Equal balances stay in created-at order,
-	// and an absent ledger entry counts as 0.
+	// Highest balance goes first. The sort is stable, so equal balances stay
+	// in the store's created-at order, and an absent ledger entry counts as 0.
 	if s.ledger != nil {
-		sort.Slice(queue, func(i, j int) bool {
+		sort.SliceStable(queue, func(i, j int) bool {
 			a := queue[i]
 			b := queue[j]
 
@@ -174,13 +174,7 @@ func (s *Scheduler) Tick(ctx context.Context, now time.Time) error {
 				}
 			}
 
-			if ab != bb {
-				return ab > bb
-			}
-			if !a.CreatedAt.Equal(b.CreatedAt) {
-				return a.CreatedAt.Before(b.CreatedAt)
-			}
-			return a.ID < b.ID
+			return ab > bb
 		})
 	}
 

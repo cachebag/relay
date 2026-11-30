@@ -325,8 +325,8 @@ func (s *SQLiteJobs) Get(ctx context.Context, id string) (Job, error) {
 
 // List returns all jobs ordered from oldest to newest.
 //
-// ID is used as a secondary sort key so the result remains deterministic when
-// two jobs have the same creation timestamp.
+// created_at holds whole seconds, so jobs created in the same second are
+// ordered by rowid, which follows insertion order and survives a restart.
 func (s *SQLiteJobs) List(ctx context.Context) ([]Job, error) {
 	return s.query(ctx, true, ``)
 }
@@ -348,7 +348,7 @@ func (s *SQLiteJobs) query(ctx context.Context, withOutput bool, where string, a
 		ctx,
 		`SELECT id, command, timeout_seconds, requires, status, node_id, pool_id, submitter, attempts, created_at, exit_code, `+output+`, started_at, finished_at, entry, bundle_bytes, output_bytes, output_files
 		 FROM jobs `+where+`
-		 ORDER BY created_at ASC, id ASC`,
+		 ORDER BY created_at ASC, rowid ASC`,
 		args...,
 	)
 	if err != nil {
