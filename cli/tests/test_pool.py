@@ -41,7 +41,7 @@ def test_rotate_aborts_on_wrong_name(monkeypatch):
     monkeypatch.setattr(
         pool.profile, "load", lambda: {"pool_id": "pool1", "pool_name": "lab"}
     )
-    monkeypatch.setattr("builtins.input", lambda _: "wrong")
+    monkeypatch.setattr(pool, "ask", lambda _: "wrong")
 
     args = argparse.Namespace(
         scheduler="http://test", pool="pool1", admin_token="x", yes=False

@@ -59,7 +59,7 @@ def test_remove_aborts_on_wrong_name(monkeypatch):
     monkeypatch.setattr(
         pool.profile, "load", lambda: {"pool_id": "pool1", "pool_name": "lab"}
     )
-    monkeypatch.setattr("builtins.input", lambda _: "wrong")
+    monkeypatch.setattr(pool, "ask", lambda _: "wrong")
 
     with pytest.raises(SystemExit):
         node.run_remove(remove_args())
@@ -79,7 +79,7 @@ def test_remove_confirmed_by_name(monkeypatch):
     monkeypatch.setattr(
         pool.profile, "load", lambda: {"pool_id": "pool1", "pool_name": "lab"}
     )
-    monkeypatch.setattr("builtins.input", lambda _: "lab")
+    monkeypatch.setattr(pool, "ask", lambda _: "lab")
 
     node.run_remove(remove_args())
     assert methods == ["DELETE"]

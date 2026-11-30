@@ -72,6 +72,11 @@ without a pull request link their commit instead.
   with a bare `404 pool not found`. It now names the pool it rotated, and a
   404 says the saved login's pool isn't on that scheduler and to pass
   `--pool` or switch with `relay use`.
+- **Prompts read piped stdin.** `relay login`, `relay scheduler start
+  --public` and the pool name confirmations used `getpass` and `input`,
+  so a token piped in on Windows was never read and the command hung, and
+  an empty stdin ended in a traceback. Without a terminal they now read one
+  line from stdin, and exit with a message when there is nothing to read.
 ### Added
 
 - **`relay pool delete <name-or-id>`** deletes a pool that has no machines

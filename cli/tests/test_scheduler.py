@@ -130,7 +130,7 @@ def test_start_preserves_log_with_present_database(cfg, fake_relayd, capsys):
 def test_start_public_prompts_once_for_the_authkey(
     cfg, fake_relayd, monkeypatch, capsys
 ):
-    monkeypatch.setattr(scheduler.getpass, "getpass", lambda prompt: "tskey-auth-abc")
+    monkeypatch.setattr(scheduler, "ask", lambda prompt, secret: "tskey-auth-abc")
     scheduler.run_start(ns(public=True))
     out = capsys.readouterr().out
     assert "Generate auth key" in out
@@ -140,7 +140,7 @@ def test_start_public_prompts_once_for_the_authkey(
     assert profile.server()["public_url"] == "https://relay.tail1234.ts.net"
     # second start: already running, no prompt
     monkeypatch.setattr(
-        scheduler.getpass, "getpass", lambda prompt: pytest.fail("asked again")
+        scheduler, "ask", lambda prompt, secret: pytest.fail("asked again")
     )
     scheduler.run_start(ns(public=True))
     assert "already running" in capsys.readouterr().out

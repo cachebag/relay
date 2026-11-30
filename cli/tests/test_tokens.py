@@ -164,7 +164,7 @@ def test_rotate_token_uses_login_pool_and_makes_no_get(cfg, monkeypatch, capsys)
         return httpx.Response(200, json={"token": "newtok"})
 
     route_all(monkeypatch, pool, handler)
-    monkeypatch.setattr("builtins.input", lambda prompt: "lab")
+    monkeypatch.setattr(pool, "ask", lambda prompt: "lab")
 
     pool.run_rotate_token(
         argparse.Namespace(

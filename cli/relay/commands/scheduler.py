@@ -1,7 +1,6 @@
 """relay scheduler start | stop | status: run relayd without a terminal."""
 
 import argparse
-import getpass
 import os
 import re
 import shlex
@@ -15,6 +14,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from relay import binaries, procs, profile, services
+from relay.prompt import ask
 
 NAME = "relayd"
 TAILSCALE_STEPS = (
@@ -81,7 +81,7 @@ def authkey() -> str:
     if key:
         return key
     print(TAILSCALE_STEPS)
-    key = getpass.getpass("Tailscale auth key (tskey-auth-...): ").strip()
+    key = ask("Tailscale auth key (tskey-auth-...): ", secret=True).strip()
     if not key:
         raise SystemExit("no auth key given; nothing started")
     profile.save_server(ts_authkey=key)

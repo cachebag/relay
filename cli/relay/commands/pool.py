@@ -6,6 +6,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 
 from relay import profile
+from relay.prompt import ask
 
 ADMIN_TOKEN_HINT = (
     "a server admin token is required: pass --admin-token, set RELAY_ADMIN_TOKEN, "
@@ -194,7 +195,7 @@ def confirm_pool(pool_id: str, name: str, what: str) -> None:
         raise SystemExit(
             f"can't confirm pool {pool_id}: log in to it first, or pass --yes"
         )
-    typed = input(f"type the pool name ({name}) to confirm {what}: ").strip()
+    typed = ask(f"type the pool name ({name}) to confirm {what}: ").strip()
     if typed != name:
         raise SystemExit("name did not match; aborted. Nothing was changed.")
 
