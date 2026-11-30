@@ -46,6 +46,11 @@ without a pull request link their commit instead.
   `/home/<user>`, were writable, so `echo x > /home/<user>/file` exited 0
   even though nothing reached the host. The sandbox root is now read-only,
   so such writes fail.
+- **`tools/resetdb` deletes the database `relay scheduler start` uses.**
+  `-db` defaulted to `relay.db` in the current directory, but the scheduler
+  the CLI starts keeps its database in the config folder, so running the
+  documented reset from the repo root deleted nothing. `-db` now defaults to
+  `relay.db` in the config folder.
 ### Added
 
 - **`relay pool delete <name-or-id>`** deletes a pool that has no machines
