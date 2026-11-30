@@ -56,6 +56,9 @@ without a pull request link their commit instead.
   prints `exit=<code>` too, from a new `exit_code` field in
   `GET /jobs/{id}` for finished jobs. A queued job's count reads `N queued ahead`,
   since it never counted running jobs.
+- **`relay nodes` has an `OWNER` column.** The scheduler sends each node's
+  owner and the dashboard shows it, but `relay nodes` left it out. It now
+  shows it after the node ID, with `-` for a node nobody earns credits from.
 ### Added
 
 - **`relay pool delete <name-or-id>`** deletes a pool that has no machines

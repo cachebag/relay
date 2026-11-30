@@ -472,7 +472,7 @@ When a valid token is provided, the server looks up the pool and assigns its ID 
 
 The server also sets the node's `last_seen` time when the heartbeat is received.
 
-While a node is online, its `owner` earns 1 credit per minute in the node's pool. A node with no `owner` earns nothing.
+While a node is online, its `owner` earns 1 credit per minute in the node's pool. A node with no `owner` earns nothing. `relay nodes` and `relay dash` show it in the `OWNER` column, as `-` when it is empty.
 
 #### Success Response
 
