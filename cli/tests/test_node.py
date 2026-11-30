@@ -43,7 +43,9 @@ def test_remove_with_yes_sends_bearer(monkeypatch, capsys):
     node.run_remove(remove_args(yes=True))
 
     assert seen == [("DELETE", "http://test/pools/pool1/nodes/n1", "Bearer admintok")]
-    assert "removed machine n1 from pool pool1" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "removed machine n1 from pool pool1" in out
+    assert "any unfinished jobs it had went back to the queue" in out
 
 
 def test_remove_aborts_on_wrong_name(monkeypatch):
@@ -57,7 +59,7 @@ def test_remove_aborts_on_wrong_name(monkeypatch):
     monkeypatch.setattr(
         pool.profile, "load", lambda: {"pool_id": "pool1", "pool_name": "lab"}
     )
-    monkeypatch.setattr("builtins.input", lambda _: "wrong")
+    monkeypatch.setattr(pool, "ask", lambda _: "wrong")
 
     with pytest.raises(SystemExit):
         node.run_remove(remove_args())
@@ -77,7 +79,7 @@ def test_remove_confirmed_by_name(monkeypatch):
     monkeypatch.setattr(
         pool.profile, "load", lambda: {"pool_id": "pool1", "pool_name": "lab"}
     )
-    monkeypatch.setattr("builtins.input", lambda _: "lab")
+    monkeypatch.setattr(pool, "ask", lambda _: "lab")
 
     node.run_remove(remove_args())
     assert methods == ["DELETE"]

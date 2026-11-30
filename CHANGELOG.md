@@ -11,6 +11,23 @@ without a pull request link their commit instead.
 
 ### Fixed
 
+- **`relay scheduler start` finds the server admin token again after a
+  stop and start.** `relayd` prints the token only on a database's first
+  start, so once it was gone from the relay config no later start could
+  see it and `relay pool create` had no token. When none is saved, `start`,
+  including `--service`, now reads the last token from `relayd.log`, and
+  if the log doesn't have one either it says to run
+  `relayd --new-admin-token`. A saved token is never replaced.
+  ([#203](https://github.com/cachebag/relay/issues/203))
+- **Jobs submitted in the same second keep their order.** The database
+  stores `created_at` in whole seconds and broke ties by the random job ID,
+  so a submitter's second job could run before their first. Ties now go to
+  the job submitted first, including after relayd restarts, and a queued
+  job's `position` follows the same order.
+- **relayd logs every node that goes offline.** It only noticed a node going
+  offline when the node held a job, so an idle node dropped out of the pool
+  without a line in `relayd.log`. Each node now logs `node <id> offline`
+  once when it drops out.
 - **`relayd.log` starts over when `relay.db` is gone.** The same log was opened
   for appending for each database, so deleting a database left an old server admin
   token at the top of `relayd.log`, above the new one and easy to mistake for it.
@@ -24,8 +41,50 @@ without a pull request link their commit instead.
   same console, so stopping an agent started from another terminal failed
   with `[WinError 87] The parameter is incorrect` and left it running. It
   now falls back to ending the process when Ctrl+Break can't be delivered.
+- **A sandboxed job can no longer write outside its folder and `/tmp`.**
+  The folders bubblewrap made on the way to the job's folder, such as
+  `/home/<user>`, were writable, so `echo x > /home/<user>/file` exited 0
+  even though nothing reached the host. The sandbox root is now read-only,
+  so such writes fail.
+- **`tools/resetdb` deletes the database `relay scheduler start` uses.**
+  `-db` defaulted to `relay.db` in the current directory, but the scheduler
+  the CLI starts keeps its database in the config folder, so running the
+  documented reset from the repo root deleted nothing. `-db` now defaults to
+  `relay.db` in the config folder.
+- **`relay status` shows a finished job's exit code.** A failed job printed
+  `attempts=1` and its command but not the code it exited with; it now
+  prints `exit=<code>` too, from a new `exit_code` field in
+  `GET /jobs/{id}` for finished jobs. A queued job's count reads `N queued ahead`,
+  since it never counted running jobs.
+- **`relay nodes` has an `OWNER` column.** The scheduler sends each node's
+  owner and the dashboard shows it, but `relay nodes` left it out. It now
+  shows it after the node ID, with `-` for a node nobody earns credits from.
+- **`relay node remove` no longer claims jobs went back to the queue.** It
+  said the machine's unfinished jobs were requeued even when it had none.
+  The scheduler doesn't say how many there were, so `relay node remove` and
+  the dashboard now say any unfinished jobs it had went back.
+- **`relay pool create` works against an older scheduler.** A scheduler from
+  before pool admin tokens sends none, and `relay pool create` crashed with
+  `KeyError: 'admin_token'` after printing the join token. It now prints the
+  rest of the invite and notes that no pool admin token came back.
+- **`relay pool rotate-token` says which pool it rotates.** Without `--pool`
+  it used the saved login's pool without saying so, and a stale login failed
+  with a bare `404 pool not found`. It now names the pool it rotated, and a
+  404 says the saved login's pool isn't on that scheduler and to pass
+  `--pool` or switch with `relay use`.
+- **Prompts read piped stdin.** `relay login`, `relay scheduler start
+  --public` and the pool name confirmations used `getpass` and `input`,
+  so a token piped in on Windows was never read and the command hung, and
+  an empty stdin ended in a traceback. Without a terminal they now read one
+  line from stdin, and exit with a message when there is nothing to read.
+
 ### Added
 
+- **`relay pool delete <name-or-id>`** deletes a pool that has no machines
+  and no unfinished jobs, so an unused pool no longer means deleting
+  `relay.db`. It needs the server admin token and calls the new
+  `DELETE /pools/{id}`, which answers `409` for a pool that isn't empty.
+  ([#202](https://github.com/cachebag/relay/issues/202))
 - **`relay-agent uninstall`** removes everything the agent put on the
   machine (FR-29), optionally leaving the pool first, and lists what it
   removed. ([#196](https://github.com/cachebag/relay/issues/196))

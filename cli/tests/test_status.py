@@ -94,7 +94,7 @@ def test_status_prints_the_requirement(monkeypatch, capsys):
 
 
 def test_status_prints_queued_position(monkeypatch, capsys):
-    """A queued job shows how many jobs are ahead of it in its pool."""
+    """A queued job shows how many queued jobs are ahead of it in its pool."""
     monkeypatch.setattr(status.profile, "require_login", lambda: {"pool_token": "tok"})
     monkeypatch.setattr(
         status,
@@ -111,7 +111,40 @@ def test_status_prints_queued_position(monkeypatch, capsys):
         },
     )
     status.run(argparse.Namespace(scheduler="http://scheduler", job_id="abc123"))
-    assert "queued (1 ahead)" in capsys.readouterr().out
+    assert "queued (1 queued ahead)" in capsys.readouterr().out
+
+
+def finished_job(status_name: str, **extra) -> dict:
+    return {
+        "id": "abc123",
+        "command": ["sh", "-c", "exit 7"],
+        "status": status_name,
+        "node_id": "node-1",
+        "attempts": 1,
+        "created_at": "2026-09-23T15:01:03.320292Z",
+        "started_at": "2026-09-23T15:01:04Z",
+        "finished_at": "2026-09-23T15:01:05Z",
+        "timeout_seconds": 3600,
+        **extra,
+    }
+
+
+def test_status_prints_the_exit_code_of_a_finished_job(monkeypatch, capsys):
+    """A finished job shows the exit code its node reported."""
+    monkeypatch.setattr(status.profile, "require_login", lambda: {"pool_token": "tok"})
+    monkeypatch.setattr(status, "fetch", lambda *a: finished_job("failed", exit_code=7))
+    status.run(argparse.Namespace(scheduler="http://scheduler", job_id="abc123"))
+    assert "attempts=1  exit=7  " in capsys.readouterr().out
+
+
+def test_status_leaves_out_an_exit_code_the_scheduler_did_not_send(monkeypatch, capsys):
+    """An older scheduler sends no exit_code, so none is printed."""
+    monkeypatch.setattr(status.profile, "require_login", lambda: {"pool_token": "tok"})
+    monkeypatch.setattr(status, "fetch", lambda *a: finished_job("done"))
+    status.run(argparse.Namespace(scheduler="http://scheduler", job_id="abc123"))
+    out = capsys.readouterr().out
+    assert "done" in out
+    assert "exit=" not in out
 
 
 def test_status_exits_one_for_unknown_job(monkeypatch, capsys):

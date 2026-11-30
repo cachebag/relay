@@ -17,9 +17,10 @@ import (
 // ErrNoBubblewrap is FindSandbox's error when bwrap is not installed.
 var ErrNoBubblewrap = errors.New("no bubblewrap found")
 
-// Sandbox runs a job inside bubblewrap. The job sees /usr and /etc read-only
-// and its own folder read-write, and nothing else of the machine: no home
-// folder, no other job's folder, no agent files and no network.
+// Sandbox runs a job inside bubblewrap. The job sees /usr and /etc read-only,
+// its own folder and an empty /tmp read-write, and nothing else of the
+// machine: no home folder, no other job's folder, no agent files and no
+// network.
 type Sandbox struct {
 	bwrap string
 	// root is the bwrap arguments for the top-level names that lead into
@@ -176,12 +177,16 @@ func (s *Sandbox) Argv(argv []string, dir string) []string {
 		"--ro-bind", "/etc", "/etc",
 	)
 	out = append(out, s.root...)
-	// /tmp comes before dir, which may be under it.
+	// /tmp comes before dir, which may be under it. The root goes read-only
+	// last, once bwrap has made every mount point in it, and the remount
+	// doesn't reach the mounts under it, so /tmp and dir stay writable while
+	// the folders leading to dir (/home and so on) don't.
 	out = append(out,
 		"--proc", "/proc",
 		"--dev", "/dev",
 		"--tmpfs", "/tmp",
 		"--bind", dir, dir,
+		"--remount-ro", "/",
 		"--chdir", dir,
 		"--",
 	)

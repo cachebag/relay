@@ -28,6 +28,7 @@ func TestSandboxArgv(t *testing.T) {
 		"--dev", "/dev",
 		"--tmpfs", "/tmp",
 		"--bind", "/tmp/relay/jobs/j1", "/tmp/relay/jobs/j1",
+		"--remount-ro", "/",
 		"--chdir", "/tmp/relay/jobs/j1",
 		"--",
 		"sh", "run.sh", "10",
@@ -209,6 +210,15 @@ func TestSandboxKeepsJobInItsFolder(t *testing.T) {
 		if _, err := os.Stat("/etc/relay-sandbox-test"); err == nil {
 			os.Remove("/etc/relay-sandbox-test")
 			t.Fatal("the write to /etc reached the host")
+		}
+	})
+
+	t.Run("only its folder and /tmp are writable", func(t *testing.T) {
+		if res := runSandboxed(t, s, dir, "echo x > /tmp/probe && cat /tmp/probe"); res.ExitCode != 0 || res.Stdout != "x\n" {
+			t.Fatalf("writing /tmp: exit %d, stdout %q, stderr %q", res.ExitCode, res.Stdout, res.Stderr)
+		}
+		if res := runSandboxed(t, s, dir, "echo x > /probe"); res.ExitCode == 0 {
+			t.Fatal("a job wrote to the sandbox root")
 		}
 	})
 

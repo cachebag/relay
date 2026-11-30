@@ -547,9 +547,9 @@ class DashApp(App[None]):
 
         def describe(_: object) -> str:
             return (
-                f"[b]removed {host}[/b]. Its unfinished jobs went back to the "
-                "queue without using an attempt, and its agent stops on its "
-                "next heartbeat."
+                f"[b]removed {host}[/b]. Any unfinished jobs it had went back to "
+                "the queue without using an attempt, and its agent stops on "
+                "its next heartbeat."
             )
 
         self.push_screen(

@@ -178,9 +178,33 @@ func testJobFilters(t *testing.T, js JobStore) {
 	}
 }
 
+// testJobSameSecondOrder checks that jobs created in the same second list in
+// the order they were created, not by ID.
+func testJobSameSecondOrder(t *testing.T, js JobStore) {
+	t.Helper()
+	ctx := context.Background()
+	created := time.Now().UTC().Truncate(time.Second)
+
+	for _, id := range []string{"z-first", "a-second"} {
+		j := Job{ID: id, Command: []string{"true"}, Status: JobQueued, PoolID: "pool-a", Submitter: "alice", CreatedAt: created}
+		if err := js.Create(ctx, j); err != nil {
+			t.Fatalf("create %s: %v", id, err)
+		}
+	}
+
+	list, err := js.ListActive(ctx)
+	if err != nil {
+		t.Fatalf("list active: %v", err)
+	}
+	if len(list) != 2 || list[0].ID != "z-first" || list[1].ID != "a-second" {
+		t.Fatalf("want [z-first a-second], got %v", list)
+	}
+}
+
 func TestMemJobs(t *testing.T) {
 	testJobRoundTrip(t, NewMemJobs())
 	testJobFilters(t, NewMemJobs())
+	testJobSameSecondOrder(t, NewMemJobs())
 }
 
 func TestSQLiteJobs(t *testing.T) {
@@ -213,4 +237,19 @@ func TestSQLiteJobFilters(t *testing.T) {
 	}
 
 	testJobFilters(t, jobs)
+}
+
+func TestSQLiteJobSameSecondOrder(t *testing.T) {
+	db, err := NewSQLite(filepath.Join(t.TempDir(), "relay.db"))
+	if err != nil {
+		t.Fatalf("new sqlite: %v", err)
+	}
+	defer db.Close()
+
+	jobs, err := NewSQLiteJobs(db.DB())
+	if err != nil {
+		t.Fatalf("new sqlite jobs: %v", err)
+	}
+
+	testJobSameSecondOrder(t, jobs)
 }

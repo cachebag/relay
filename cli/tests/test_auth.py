@@ -69,7 +69,7 @@ def test_run_login_invalid_token_exits_1(cfg, monkeypatch, capsys):
 @pytest.mark.parametrize("token", ["", "  \t "])
 def test_run_login_missing_prompted_token_exits_1(cfg, monkeypatch, capsys, token):
     """A blank token prompt gets a useful error without contacting the scheduler."""
-    monkeypatch.setattr(auth.getpass, "getpass", lambda prompt: token)
+    monkeypatch.setattr(auth, "ask", lambda prompt, secret: token)
     monkeypatch.setattr(
         httpx,
         "Client",
@@ -96,9 +96,9 @@ def test_run_login_missing_prompted_token_exits_1(cfg, monkeypatch, capsys, toke
 def test_run_login_missing_flagged_token_exits_1(cfg, monkeypatch, capsys, token):
     """An explicitly empty --pool-token fails without prompting or an HTTP request."""
     monkeypatch.setattr(
-        auth.getpass,
-        "getpass",
-        lambda prompt: pytest.fail("an explicit token flag must not prompt"),
+        auth,
+        "ask",
+        lambda prompt, secret: pytest.fail("an explicit token flag must not prompt"),
     )
     monkeypatch.setattr(
         httpx,

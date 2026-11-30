@@ -1,8 +1,11 @@
 package scheduler
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log"
+	"strings"
 	"testing"
 	"time"
 
@@ -804,5 +807,51 @@ func TestLoadIsCountedPerPool(t *testing.T) {
 	got := tickAndGet(t, now, nodes, jobs, "new")
 	if got.NodeID != "a" {
 		t.Errorf("new job went to %q, want a", got.NodeID)
+	}
+}
+
+// Every node that goes offline is logged once, idle or not, and a job it held
+// is logged on its own line.
+func TestNodeOfflineLogged(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	reg := store.NewMem()
+	js := store.NewMemJobs()
+
+	for _, id := range []string{"idle", "busy"} {
+		if err := reg.Upsert(ctx, store.Node{ID: id, PoolID: "pool-a", LastSeen: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	job := store.Job{ID: "job-1", PoolID: "pool-a", Status: store.JobRunning, NodeID: "busy", Attempts: 1}
+	if err := js.Create(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+
+	var logs bytes.Buffer
+	originalOutput, originalFlags := log.Writer(), log.Flags()
+	log.SetOutput(&logs)
+	log.SetFlags(0)
+	defer func() {
+		log.SetOutput(originalOutput)
+		log.SetFlags(originalFlags)
+	}()
+
+	s := New(reg, js, nil)
+	s.started = now.Add(-store.NodeTimeout)
+	for _, at := range []time.Time{now, now.Add(store.NodeTimeout + time.Second), now.Add(2 * store.NodeTimeout)} {
+		if err := s.Tick(ctx, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, line := range []string{
+		"node idle offline\n",
+		"node busy offline\n",
+		"node busy offline: job job-1 -> queued (attempt 1)\n",
+	} {
+		if n := strings.Count(logs.String(), line); n != 1 {
+			t.Errorf("%q logged %d times, want once in:\n%s", line, n, logs.String())
+		}
 	}
 }

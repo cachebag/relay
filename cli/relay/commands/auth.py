@@ -5,6 +5,7 @@ import sys
 import httpx
 
 from relay import profile
+from relay.prompt import ask
 
 
 def register(sub) -> None:
@@ -66,13 +67,13 @@ def run_login(args) -> None:
     # args.scheduler is already resolved by main(): flag, env, profile, default.
     scheduler = args.scheduler
     if not args.scheduler_given:
-        scheduler = input(f"scheduler URL [{scheduler}]: ").strip() or scheduler
+        scheduler = ask(f"scheduler URL [{scheduler}]: ").strip() or scheduler
     # A blank join token is not a valid Bearer header. Report the missing
     # token before making a request instead of showing an HTTP protocol error.
     token = (
         args.pool_token
         if args.pool_token is not None
-        else getpass.getpass("pool token: ")
+        else ask("pool token: ", secret=True)
     )
     token = token.strip()
     if not token:
