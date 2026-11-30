@@ -93,6 +93,17 @@ func (m *MemPools) AdminTokenHash(_ context.Context, id string) (string, error) 
 	return p.AdminTokenHash, nil
 }
 
+func (m *MemPools) Delete(_ context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.pools[id]; !ok {
+		return ErrNotFound
+	}
+	delete(m.pools, id)
+	delete(m.prevTokenHash, id)
+	return nil
+}
+
 func (m *MemPools) WasRotated(_ context.Context, token string) (bool, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

@@ -866,6 +866,58 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 		}{Token: newToken, PublicURL: cfg.publicURL()})
 	})
 
+	// Deletes an empty pool. Server admin only, like creating one. A pool
+	// with machines or unfinished jobs is refused, so nothing still running
+	// loses its pool.
+	mux.HandleFunc("DELETE /pools/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if !checkServerAdmin(w, r, server) {
+			return
+		}
+
+		p, err := pools.Get(r.Context(), r.PathValue("id"))
+		if errors.Is(err, store.ErrNotFound) {
+			http.Error(w, "pool not found", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			http.Error(w, "store error", http.StatusInternalServerError)
+			return
+		}
+
+		nodes, err := reg.List(r.Context())
+		if err != nil {
+			http.Error(w, "store error", http.StatusInternalServerError)
+			return
+		}
+		for _, n := range nodes {
+			if n.PoolID == p.ID {
+				http.Error(w, "pool still has machines; remove them first", http.StatusConflict)
+				return
+			}
+		}
+
+		active, err := jobs.ListActive(r.Context())
+		if err != nil {
+			http.Error(w, "store error", http.StatusInternalServerError)
+			return
+		}
+		for _, j := range active {
+			if j.PoolID == p.ID {
+				http.Error(w, "pool still has unfinished jobs", http.StatusConflict)
+				return
+			}
+		}
+
+		// Already gone means another request deleted it first, which is fine.
+		if err := pools.Delete(r.Context(), p.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+			http.Error(w, "store error", http.StatusInternalServerError)
+			return
+		}
+		log.Printf("server admin deleted pool %s (%s)", p.ID, p.Name)
+
+		w.WriteHeader(http.StatusNoContent)
+	})
+
 	// Returns every account's credit balance in the pool, highest first.
 	// Anyone holding the pool's join token can see them.
 	mux.HandleFunc("GET /pools/{id}/credits", func(w http.ResponseWriter, r *http.Request) {

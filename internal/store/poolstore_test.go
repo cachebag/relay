@@ -58,6 +58,19 @@ func testPoolRoundTrip(t *testing.T, ps PoolStore) {
 	if _, err := ps.GetByToken(ctx, "nope"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("want ErrNotFound for bogus token, got %v", err)
 	}
+
+	if err := ps.Delete(ctx, p.ID); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if _, err := ps.Get(ctx, p.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("want ErrNotFound after delete, got %v", err)
+	}
+	if _, err := ps.GetByToken(ctx, p.Token); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("want ErrNotFound for deleted pool's token, got %v", err)
+	}
+	if err := ps.Delete(ctx, p.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("want ErrNotFound deleting twice, got %v", err)
+	}
 }
 
 func TestMemPools(t *testing.T) {
