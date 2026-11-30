@@ -858,9 +858,12 @@ A job that was sent with files also shows them. `entry` is the file the node run
   "output_bytes": 114,
   "output_files": [{"path": "result.csv", "bytes": 10}],
   "status": "done",
+  "exit_code": 0,
   ...
 }
 ```
+
+`exit_code` is only present once the job is `done` or `failed`. It is the code the node reported, or `-1` for a job the scheduler failed without a report, the same as `GET /jobs/{id}/output`. `relay status` shows it as `exit=N`.
 
 `bundle_bytes` is the size of the gzipped tar sent with the job, `0` without one. `output_bytes` is the size of the tar of `out/` that came back with the result, `0` when the job wrote nothing there. `GET /jobs/{id}/output/files` serves that tar.
 
@@ -874,7 +877,7 @@ A job that was sent with files also shows them. `entry` is the file the node run
 
 `attempts` counts how many times the scheduler has placed the job on a node.
 
-Queued jobs are ordered by their submitter's credit balance in the pool, highest first. Jobs from submitters with the same balance stay in `created_at` order, and a submitter with no ledger entries has a balance of `0`. `position` is the zero-based place of a queued job in that order; it counts only queued jobs in the same pool, so the first queued job has `position` `0`. It is absent once the job is assigned or finished.
+Queued jobs are ordered by their submitter's credit balance in the pool, highest first. Jobs from submitters with the same balance stay in `created_at` order, and a submitter with no ledger entries has a balance of `0`. `position` is the zero-based place of a queued job in that order; it counts only queued jobs in the same pool, so the first queued job has `position` `0`. It is absent once the job is assigned or finished. `relay status` shows it as `queued (N queued ahead)`.
 
 When all eligible nodes are busy, jobs stay queued until a node is free. Assigned and running jobs do not count toward `position`.
 

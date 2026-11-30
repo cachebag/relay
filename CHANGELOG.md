@@ -24,6 +24,11 @@ without a pull request link their commit instead.
   same console, so stopping an agent started from another terminal failed
   with `[WinError 87] The parameter is incorrect` and left it running. It
   now falls back to ending the process when Ctrl+Break can't be delivered.
+- **`relay status` shows a finished job's exit code.** A failed job printed
+  `attempts=1` and its command but not the code it exited with; it now
+  prints `exit=<code>` too, from a new `exit_code` field in
+  `GET /jobs/{id}` for finished jobs. A queued job's count reads `N queued ahead`,
+  since it never counted running jobs.
 ### Added
 
 - **`relay-agent uninstall`** removes everything the agent put on the
