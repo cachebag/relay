@@ -218,3 +218,10 @@ The restored database contains the pools, join tokens, pool admin-token hashes,
 nodes, jobs, and credits. Keep the server admin token: the backup and the
 restored database use the same token's hash, so the same server admin token
 still works. Do not restore while `relayd` is running.
+
+Use `backup` rather than copying `relay.db` yourself. `relayd` runs SQLite in
+WAL mode, so its latest changes can sit in `relay.db-wal` beside it, even
+after `relay scheduler stop`, and a copy of `relay.db` alone misses them. To
+copy by hand, stop the scheduler and copy `relay.db`, `relay.db-wal` and
+`relay.db-shm` together straight into the new config folder;
+`relay scheduler restore` takes one file and deletes the other two.

@@ -148,6 +148,8 @@ The node picks the interpreter from the file's extension: `.sh` with `sh`, `.py`
 
 In `relay dash`, `j` does the same without the flags: type the folder or script, and it shows how many files will go and what will run before you send it. As you type, the rest of a matching folder or file name appears in grey and tab accepts it. `ctrl+o` opens the desktop's own file dialog to pick a folder (Finder, File Explorer, or zenity or kdialog on Linux) and `ctrl+f` does the same for a script. The dialog opens on the machine's own screen, so over SSH or Remote Desktop the dash says to type the path instead. Arguments, entry, OS and time limit are fields on the same screen, and it remembers them for the next job. The **arguments** field is split like a shell command line but never handed to a shell, so Git Bash's rewrite doesn't apply: `cmd /c echo hello` is sent as `cmd`, `/c`, `echo`, `hello`. Quotes group words and a backslash escapes the next character, so put Windows paths in that field with forward slashes (`C:/data/in.csv`) or inside single quotes.
 
+Linux nodes with the sandbox show a job only `/usr`, `/etc`, `/tmp`, `/dev`, `/proc` and its own folder, with no network. Anything the job runs has to be installed under `/usr` on the node or sent with the job in `--dir` or `--file`; programs in `/opt` or a home folder aren't there. See [CONTRIBUTE.md](CONTRIBUTE.md#where-jobs-run).
+
 ## See what's in the pool
 
 ```sh
