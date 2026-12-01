@@ -167,6 +167,32 @@ def preview(
     return True, "\n".join(lines)
 
 
+# The machine-size fields: (field key, label, placeholder, parser, flag).
+# The parsers are relay submit's, so the dash takes the same ranges.
+RESOURCE_FIELDS = (
+    ("cpus", "cpu cores", "any, 4-8", submit_cmd.cpu_range),
+    ("mem", "memory", "any, 8G", submit_cmd.size_range),
+    ("disk", "free disk", "any, 20G", submit_cmd.size_range),
+    ("max_output", "max out/", "limit, 100MB", submit_cmd.output_size),
+)
+
+
+def parse_resources(fields: dict) -> dict:
+    """The requires fields for the machine-size boxes, like relay submit's
+    --cpus, --mem, --disk and --max-output. Raises ValueError naming the box
+    that's wrong."""
+    picked = {}
+    for key, label, _, parse in RESOURCE_FIELDS:
+        value = fields.get(key, "")
+        if not value:
+            continue
+        try:
+            picked[key] = parse(value)
+        except argparse.ArgumentTypeError as exc:
+            raise ValueError(f"{label}: {exc}") from None
+    return submit_cmd.resource_requires(argparse.Namespace(**picked))
+
+
 class NewJobModal(ModalScreen[dict | None]):
     """Dismisses with the submitted job, or None on cancel."""
 
@@ -227,6 +253,17 @@ class NewJobModal(ModalScreen[dict | None]):
                         placeholder="1h (default), up to 24h",
                         id="job-timeout",
                     )
+            # The machine the job needs, on one row: the scheduler sends it
+            # to the smallest online machine inside every range.
+            with Horizontal(classes="row", id="job-size-row"):
+                for key, label, placeholder, _ in RESOURCE_FIELDS:
+                    with Vertical():
+                        yield Static(label, classes="label")
+                        yield Input(
+                            last.get(key, ""),
+                            placeholder=placeholder,
+                            id=f"job-{key.replace('_', '-')}",
+                        )
             yield Label("", id="job-status", classes="result", markup=False)
             yield Static(
                 "enter send   tab complete   ctrl+o pick a folder   "
@@ -245,6 +282,12 @@ class NewJobModal(ModalScreen[dict | None]):
             "args": self.query_one("#job-args", Input).value,
             "target": str(self.query_one("#job-target", Select).value),
             "timeout": self.query_one("#job-timeout", Input).value.strip(),
+            **{
+                key: self.query_one(
+                    f"#job-{key.replace('_', '-')}", Input
+                ).value.strip()
+                for key, *_ in RESOURCE_FIELDS
+            },
         }
 
     def say(self, msg: str, error: bool = False) -> None:
@@ -326,6 +369,11 @@ class NewJobModal(ModalScreen[dict | None]):
             except argparse.ArgumentTypeError as exc:
                 self.say(str(exc).replace("--timeout", "time limit"), error=True)
                 return
+        try:
+            resources = parse_resources(f)
+        except ValueError as exc:
+            self.say(str(exc), error=True)
+            return
         path = expand(f["path"])
         is_file = path.is_file()
         self.say("packing…")
@@ -338,6 +386,7 @@ class NewJobModal(ModalScreen[dict | None]):
             f["entry"] or None,
             args,
             timeout,
+            resources,
         )
 
     @work(exclusive=True, thread=True, group="send")
@@ -349,6 +398,7 @@ class NewJobModal(ModalScreen[dict | None]):
         entry: str | None,
         args: list[str],
         timeout: int | None,
+        resources: dict | None = None,
     ) -> None:
         app = self.app
         # Check the files against this scheduler's own limit, like the CLI.
@@ -372,6 +422,7 @@ class NewJobModal(ModalScreen[dict | None]):
                 timeout_seconds=timeout,
                 bundle=bundle,
                 entry=entry,
+                resources=resources or None,
             )
         except httpx.HTTPStatusError as exc:
             # The scheduler says what was wrong with the files.

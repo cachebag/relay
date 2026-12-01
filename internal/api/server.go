@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cachebag/relay/internal/credit"
+	"github.com/cachebag/relay/internal/scheduler"
 	"github.com/cachebag/relay/internal/store"
 )
 
@@ -466,14 +467,23 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 			return
 		}
 
+		// Warn when no machine in the pool, online or not, could ever run
+		// it. The job still queues, since a bigger machine may join later.
+		var warning string
+		if nodes, err := reg.List(r.Context()); err == nil {
+			warning = scheduler.NeverFits(j, nodes)
+		}
+
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		json.NewEncoder(w).Encode(struct {
-			ID     string          `json:"id"`
-			Status store.JobStatus `json:"status"`
+			ID      string          `json:"id"`
+			Status  store.JobStatus `json:"status"`
+			Warning string          `json:"warning,omitempty"`
 		}{
-			ID:     j.ID,
-			Status: j.Status,
+			ID:      j.ID,
+			Status:  j.Status,
+			Warning: warning,
 		})
 	})
 
@@ -539,12 +549,22 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 				position++
 			}
 
+			// Why no machine has it yet, when none in the pool fits. Empty
+			// when it's only waiting its turn.
+			nodes, err := reg.List(r.Context())
+			if err != nil {
+				http.Error(w, "store error", http.StatusInternalServerError)
+				return
+			}
+			waiting := scheduler.WaitReason(j, nodes, time.Now().UTC())
+
 			type jobView struct {
 				store.Job
-				Position int `json:"position"`
+				Position int    `json:"position"`
+				Waiting  string `json:"waiting,omitempty"`
 			}
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(jobView{Job: j, Position: position})
+			json.NewEncoder(w).Encode(jobView{Job: j, Position: position, Waiting: waiting})
 			return
 		}
 

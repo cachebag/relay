@@ -163,3 +163,51 @@ func TestSandboxCapsCountForMatching(t *testing.T) {
 		t.Errorf("job is on %q, want uncapped (capped-big only gives a job 8 cores)", j.NodeID)
 	}
 }
+
+// WaitReason names the first check no online machine passes, with the
+// closest machine for scale.
+func TestWaitReason(t *testing.T) {
+	now := time.Now().UTC()
+	on := func(n store.Node) store.Node { n.PoolID, n.LastSeen = "p", now; return n }
+	off := func(n store.Node) store.Node { n.PoolID, n.LastSeen = "p", now.Add(-time.Hour); return n }
+	nodes := []store.Node{
+		on(store.Node{ID: "a", Hostname: "laptop", OS: "linux", CPUs: 4, MemBytes: 8 * gb, DiskBytes: 30 * gb}),
+		on(store.Node{ID: "b", Hostname: "desk", OS: "linux", CPUs: 16, MemBytes: 32 * gb, JobCPUs: 8, JobMemBytes: 16 * gb, DiskBytes: 200 * gb}),
+		off(store.Node{ID: "c", Hostname: "server", OS: "linux", CPUs: 64, MemBytes: 256 * gb, DiskBytes: 2000 * gb}),
+		{ID: "x", Hostname: "elsewhere", PoolID: "other", LastSeen: now, CPUs: 128, MemBytes: 512 * gb},
+	}
+	job := func(r store.Requires) store.Job { return store.Job{PoolID: "p", Requires: r} }
+	for _, c := range []struct {
+		name string
+		r    store.Requires
+		want string
+	}{
+		{"fits", store.Requires{MinCPUs: 8}, ""},
+		{"os", store.Requires{OS: "windows"}, "no online windows machine"},
+		{"cpus after sandbox cap", store.Requires{MinCPUs: 12}, "no online machine gives a job 12 cores (most: 8 cores on desk)"},
+		{"memory", store.Requires{MinMemBytes: 20 * gb}, "no online machine gives a job 20 GB of memory (most: 16 GB of memory on desk)"},
+		{"disk", store.Requires{MinDiskBytes: 500 * gb}, "no online machine has 500 GB free disk (most: 200 GB free disk on desk)"},
+		{"max", store.Requires{MaxCPUs: 2}, "every online machine gives a job more than 2 cores (fewest: 4 cores on laptop)"},
+		{"cpus pass, memory after them", store.Requires{MinCPUs: 4, MaxCPUs: 4, MinMemBytes: 10 * gb}, "no online machine gives a job 10 GB of memory (most: 8 GB of memory on laptop)"},
+	} {
+		if got := WaitReason(job(c.r), nodes, now); got != c.want {
+			t.Errorf("%s: WaitReason = %q, want %q", c.name, got, c.want)
+		}
+	}
+
+	// Offline machines count for NeverFits but not for WaitReason.
+	big := job(store.Requires{MinCPUs: 32})
+	if got := NeverFits(big, nodes); got != "" {
+		t.Errorf("NeverFits with an offline 64-core machine = %q, want \"\"", got)
+	}
+	if got := WaitReason(big, nodes, now); got == "" {
+		t.Error("WaitReason with only an offline machine big enough is empty")
+	}
+
+	if got := WaitReason(store.Job{PoolID: "empty"}, nodes, now); got != "no machines in this pool yet" {
+		t.Errorf("empty pool: %q", got)
+	}
+	if got := WaitReason(job(store.Requires{}), []store.Node{off(store.Node{ID: "c"})}, now); got != "no machine in this pool is online" {
+		t.Errorf("all offline: %q", got)
+	}
+}

@@ -854,6 +854,16 @@ Example response:
 }
 ```
 
+When no machine in the pool, online or offline, could ever run the job (its OS or resource ranges rule all of them out, or the pool has no machines yet), the response also has a `warning` saying which check failed, with the closest machine for scale. The job is queued anyway, since a machine that fits may join later. `relay submit` prints it to stderr and the dashboard shows it as a warning.
+
+```json
+{
+  "id": "40ca4109f082",
+  "status": "queued",
+  "warning": "no machine gives a job 16 cores (most: 8 cores on desk)"
+}
+```
+
 The created job is stored with the authenticated pool ID and submitter name.
 
 The scheduler can only assign the job to an online node belonging to the same pool.
@@ -975,6 +985,8 @@ A job that was sent with files also shows them. `entry` is the file the node run
 Queued jobs are ordered by their submitter's credit balance in the pool, highest first. Jobs from submitters with the same balance stay in `created_at` order, and a submitter with no ledger entries has a balance of `0`. `position` is the zero-based place of a queued job in that order; it counts only queued jobs in the same pool, so the first queued job has `position` `0`. It is absent once the job is assigned or finished. `relay status` shows it as `queued (N queued ahead)`.
 
 When all eligible nodes are busy, jobs stay queued until a node is free. Assigned and running jobs do not count toward `position`.
+
+A queued job that no online machine in its pool can run also has `waiting`, the first check every machine failed: no machines in the pool, none online, none with the job's OS, or none inside one of its resource ranges, with the closest machine for scale, such as `no online machine gives a job 8 GB of memory (most: 4 GB of memory on akrm-laptop)`. CPUs and memory are what one job gets on a node (`job_cpus` and `job_mem_bytes` when the sandbox caps it). `waiting` is absent when a machine fits and the job is only waiting its turn. `relay status` and the dashboard's job view show it.
 
 `timeout_seconds` is the maximum time an agent may spend executing a single
 attempt. It is always included in job responses, and defaults to `3600` for

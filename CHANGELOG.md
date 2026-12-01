@@ -12,9 +12,10 @@ without a pull request link their commit instead.
 ### Added
 
 - **Jobs pick the machine size they need.** `relay submit --cpus 4-8
-  --mem 8G --disk 20G` sends the job only to an online node inside every
-  range, and to the smallest one that fits, so big machines stay free. A
-  job nothing fits waits in the queue. Agents now report free disk as `disk_bytes`
+  --mem 8G --disk 20G`, or the new fields on the dashboard's new-job
+  screen, send the job only to an online node inside every range, and to
+  the smallest one that fits, so big machines stay free. A job nothing
+  fits waits in the queue. Agents now report free disk as `disk_bytes`
   and, with the sandbox, what one job gets as `job_cpus` and
   `job_mem_bytes`, so a job asking for 8 cores doesn't land on a machine
   that caps it at 4.
@@ -24,6 +25,16 @@ without a pull request link their commit instead.
   update`. `GET /limits` tells the CLI and the dashboard the limit before
   they upload. `relay submit --max-output 100MB` picks a smaller cap for
   one job's `out/`.
+- **A waiting job says why.** A queued job that no online machine fits
+  gets `waiting` from `GET /jobs/{id}`, such as "no online machine gives a
+  job 8 GB of memory (most: 4 GB of memory on akrm-laptop)", shown by
+  `relay status` and the dashboard's job view.
+- **`relay submit` warns when nothing could ever run the job.** When no
+  machine in the pool, online or offline, fits, `POST /jobs` returns a
+  `warning` that the CLI and the dashboard show. The job still queues.
+- **`relay nodes` and the dashboard show PER JOB and DISK.** The cores and
+  memory one job gets after the sandbox cap, and free disk, which is what
+  `--cpus`, `--mem` and `--disk` are matched against.
 
 ## [0.3.5] - 2026-11-29
 

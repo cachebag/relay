@@ -145,6 +145,21 @@ def resource_requires(args) -> dict:
     return out
 
 
+def never_fits_message(job: dict) -> str | None:
+    """What to tell the submitter when relayd says no machine in the pool,
+    online or not, could ever run the job. None when one could."""
+    warning = job.get("warning")
+    if not warning:
+        return None
+    return f"{warning}; the job waits in the queue until a machine that fits joins"
+
+
+def warn_never_fits(job: dict) -> None:
+    message = never_fits_message(job)
+    if message:
+        print(f"relay: warning: {message}", file=sys.stderr)
+
+
 def fetch_limit(scheduler: str, client: httpx.Client | None = None) -> int:
     """How big job files may be on this scheduler. An older relayd without
     GET /limits, or one that can't be reached right now, gets the default;
@@ -545,6 +560,7 @@ def run(args) -> None:
         sys.exit(1)
 
     print(f"{job['id']}  {job['status']}", flush=True)
+    warn_never_fits(job)
 
     # Wait for completion if requested, using only the local polling timeout.
     # Otherwise, return immediately after submitting the job.

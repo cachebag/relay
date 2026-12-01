@@ -146,7 +146,7 @@ relay submit --dir ./crunch --entry crunch.py -- data.csv 10
 
 The node picks the interpreter from the file's extension: `.sh` with `sh`, `.py` with `python3` (`python` on Windows), `.ps1` with PowerShell, `.cmd` with `cmd`, and anything else is run as a program. Add `--os linux` if the job only works on one operating system.
 
-In `relay dash`, `j` does the same without the flags: type the folder or script, and it shows how many files will go and what will run before you send it. As you type, the rest of a matching folder or file name appears in grey and tab accepts it. `ctrl+o` opens the desktop's own file dialog to pick a folder (Finder, File Explorer, or zenity or kdialog on Linux) and `ctrl+f` does the same for a script. The dialog opens on the machine's own screen, so over SSH or Remote Desktop the dash says to type the path instead. Arguments, entry, OS and time limit are fields on the same screen, and it remembers them for the next job. The **arguments** field is split like a shell command line but never handed to a shell, so Git Bash's rewrite doesn't apply: `cmd /c echo hello` is sent as `cmd`, `/c`, `echo`, `hello`. Quotes group words and a backslash escapes the next character, so put Windows paths in that field with forward slashes (`C:/data/in.csv`) or inside single quotes.
+In `relay dash`, `j` does the same without the flags: type the folder or script, and it shows how many files will go and what will run before you send it. As you type, the rest of a matching folder or file name appears in grey and tab accepts it. `ctrl+o` opens the desktop's own file dialog to pick a folder (Finder, File Explorer, or zenity or kdialog on Linux) and `ctrl+f` does the same for a script. The dialog opens on the machine's own screen, so over SSH or Remote Desktop the dash says to type the path instead. Arguments, entry, OS, time limit and the machine size (cpu cores, memory, free disk and max out/, which take the same ranges as the flags below) are fields on the same screen, and it remembers them for the next job. The **arguments** field is split like a shell command line but never handed to a shell, so Git Bash's rewrite doesn't apply: `cmd /c echo hello` is sent as `cmd`, `/c`, `echo`, `hello`. Quotes group words and a backslash escapes the next character, so put Windows paths in that field with forward slashes (`C:/data/in.csv`) or inside single quotes.
 
 Linux nodes with the sandbox show a job only `/usr`, `/etc`, `/tmp`, `/dev`, `/proc` and its own folder, with no network. Anything the job runs has to be installed under `/usr` on the node or sent with the job in `--dir` or `--file`; programs in `/opt` or a home folder aren't there. See [CONTRIBUTE.md](CONTRIBUTE.md#where-jobs-run).
 
@@ -163,6 +163,15 @@ relay submit --cpus 4-8 --mem 8G --disk 20G --dir ./crunch -- 10
 - `--disk` is free disk space on the node. A plain number is GB.
 
 The job goes to an online machine inside every range, and when there's a choice, the smallest one, so big machines stay free for jobs that need them. If no online machine fits, the job waits in the queue until one does. On a Linux node with the sandbox, cores and memory mean what one job gets there, which is half the machine unless its owner changed it, so `--cpus 8` needs a 16-core machine with the default cap.
+
+If nothing in the pool could ever run the job, even counting machines that are offline, `relay submit` warns right away, like `relay: warning: no machine gives a job 16 cores (most: 8 cores on desk); the job waits in the queue until a machine that fits joins`. While a job waits because no online machine fits, `relay status` says why on a second line:
+
+```text
+40ca4109f082  queued (0 queued ahead) node=-  attempts=0  limit=1h  crunch
+  waiting: no online machine gives a job 8 GB of memory (most: 4 GB of memory on akrm-laptop)
+```
+
+To see what will fit before you submit, `relay nodes` and the dashboard's nodes table have a **PER JOB** column, the cores and memory one job gets on that machine (`4c 8GB`), and **DISK**, its free space. CPU and MEM are still the whole machine.
 
 `--max-output 100MB` caps how much `out/` the job may send back. It can only be smaller than the scheduler's limit; a bigger `out/` is left on the node, and the job's stderr says why.
 

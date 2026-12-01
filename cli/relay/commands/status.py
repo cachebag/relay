@@ -143,3 +143,6 @@ def run(args) -> None:
         f"{'left=' + (remaining or '-') + '  ' if j['status'] == 'running' else ''}"
         f"{timing}{describe(j)}"
     )
+    # A queued job nothing in the pool fits says why, so it doesn't look stuck.
+    if j.get("waiting"):
+        print(f"  waiting: {j['waiting']}")
