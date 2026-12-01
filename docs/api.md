@@ -55,6 +55,7 @@ Body:
 ok
 ```
 
+
 ## Create a Pool
 
 ### POST /pools
@@ -462,6 +463,8 @@ Example body:
 | `mem_bytes` | Amount of memory available in bytes |
 | `owner` | Name of the person who earns credits for this node's online time |
 | `sandbox` | `true` when the node runs jobs inside a bubblewrap sandbox. Optional, `false` when left out |
+| `disk_bytes` | Free disk space, in bytes, where the agent unpacks jobs. Sent on every heartbeat. Optional, `0` when left out |
+| `job_cpus`, `job_mem_bytes` | The most one job gets on this node when the sandbox caps it (`--job-cpus`, `--job-memory-mb`; half the machine by default). Optional, left out when jobs aren't capped |
 | `pool_token` | Secret join token belonging to the node's pool |
 
 The `id` field is required.
@@ -564,6 +567,7 @@ Example response:
     "arch": "amd64",
     "cpus": 4,
     "mem_bytes": 8000000000,
+    "disk_bytes": 120000000000,
     "pool_id": "pool-id",
     "owner": "akrm",
     "last_seen": "2026-09-19T12:00:00Z",
@@ -762,8 +766,13 @@ Example body:
 | --- | --- |
 | `command` | Command and arguments to execute. Must contain at least one value |
 | `submitter` | Name of the person submitting the job. Cannot be empty or whitespace |
-| `requires` | Optional. `{"os": "linux"}`, `darwin` or `windows`. When set, the job only runs on a node with that OS |
+| `requires` | Optional. `{"os": "linux"}`, `darwin` or `windows`. When set, the job only runs on a node with that OS. Can also hold the resource ranges below |
+| `requires.min_cpus`, `requires.max_cpus` | Optional. CPU cores the job gets on the node, at least and at most: the node's `job_cpus` when it caps jobs, its `cpus` otherwise |
+| `requires.min_mem_bytes`, `requires.max_mem_bytes` | Optional. Memory the job gets on the node, in bytes: the node's `job_mem_bytes` when it caps jobs, its `mem_bytes` otherwise |
+| `requires.min_disk_bytes`, `requires.max_disk_bytes` | Optional. Free disk the node must have, in bytes. A node that doesn't report `disk_bytes` never meets a minimum |
 | `timeout_seconds` | Optional integer execution limit per attempt, from `1` to `86400` seconds (24 hours). Defaults to `3600` seconds (1 hour) if omitted |
+
+For each range, `0` or leaving it out means no limit on that side. The job only goes to an online node inside every range. Among the least busy of those, a job with any minimum goes to the smallest machine (fewest CPUs, then least memory, then least free disk), so big machines stay free for jobs that need them. When no online node fits, the job stays `queued`.
 
 #### Sending files with the job
 
@@ -828,6 +837,8 @@ If the JSON request is malformed, the command is empty (and there is no bundle),
 ```text
 400 Bad Request
 ```
+
+The same status, with a message, when a resource range is negative or its minimum is bigger than its maximum.
 
 With a bundle, the same status and a message saying which: the bundle is not a gzipped tar, `entry` is not in it, `entry` is not a relative path inside it, no `entry` was given and the tar has no `run.sh`, `run.ps1` or `run.cmd`, or `entry` was given without a bundle.
 
@@ -927,7 +938,7 @@ A job that was sent with files also shows them. `entry` is the file the node run
 
 `submitter` records the name provided by the user who created the job.
 
-`requires` is the OS the submitter asked for, or `{}` if any OS will do.
+`requires` is the OS and resource ranges the submitter asked for, or `{}` if any machine will do.
 
 `node_id` is the node the scheduler assigned the job to, or empty while the job is queued.
 

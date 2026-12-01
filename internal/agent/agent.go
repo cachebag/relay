@@ -117,6 +117,10 @@ func newAgentWithDirs(schedulerURL, poolToken string, n store.Node, cacheDir, id
 func (a *Agent) UseSandbox(s *Sandbox) {
 	a.run = s.Run
 	a.node.Sandbox = true
+	// Tell the scheduler what one job really gets, so a job asking for 8
+	// cores isn't sent to an 8-core machine that caps it at 4.
+	a.node.JobCPUs = s.limits.CPUs
+	a.node.JobMemBytes = s.limits.MemBytes
 }
 
 // KeepWorkdir leaves job folders in place instead of deleting them, and
@@ -142,6 +146,9 @@ func isConnectionError(err error) bool {
 //
 // Kept separate from Run so tests can call it directly.
 func (a *Agent) Tick(ctx context.Context) {
+	// Free disk changes as jobs come and go, so measure it every heartbeat.
+	a.node.DiskBytes = freeDisk(a.workRoot())
+
 	// Send the node heartbeat to the scheduler.
 	err := Send(ctx, a.client, a.schedulerURL, a.node, a.poolToken)
 	if err != nil {

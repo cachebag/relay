@@ -56,7 +56,66 @@ func nodeFits(n store.Node, j store.Job) bool {
 	if j.Requires.OS != "" && n.OS != j.Requires.OS {
 		return false
 	}
+	if !fitsResources(n, j.Requires) {
+		return false
+	}
 	return true
+}
+
+// fitsResources reports whether n's CPUs, memory and free disk sit inside
+// the ranges the job asked for. A 0 on either end of a range means no
+// limit there. CPUs and memory are what one job can use there, after any
+// sandbox cap, not the whole machine. A node that didn't report its disk
+// (an older agent) never fits a disk minimum, since nothing says it has
+// the room.
+func fitsResources(n store.Node, r store.Requires) bool {
+	inRange := func(have, min, max int64) bool {
+		return (min == 0 || have >= min) && (max == 0 || have <= max)
+	}
+	cpus, mem := store.JobCapacity(n)
+	return inRange(int64(cpus), int64(r.MinCPUs), int64(r.MaxCPUs)) &&
+		inRange(mem, r.MinMemBytes, r.MaxMemBytes) &&
+		inRange(n.DiskBytes, r.MinDiskBytes, r.MaxDiskBytes)
+}
+
+// smallestNodes keeps only the smallest machines in nodes: fewest CPUs,
+// then least memory, then least free disk. A job that asked for resources
+// goes to the smallest machine that fits, so the big ones stay free for
+// the jobs that need them.
+func smallestNodes(nodes []store.Node) []store.Node {
+	smaller := func(a, b store.Node) int {
+		aCPUs, aMem := store.JobCapacity(a)
+		bCPUs, bMem := store.JobCapacity(b)
+		switch {
+		case aCPUs != bCPUs:
+			return aCPUs - bCPUs
+		case aMem != bMem:
+			if aMem < bMem {
+				return -1
+			}
+			return 1
+		case a.DiskBytes != b.DiskBytes:
+			if a.DiskBytes < b.DiskBytes {
+				return -1
+			}
+			return 1
+		}
+		return 0
+	}
+	out := make([]store.Node, 0, len(nodes))
+	for _, n := range nodes {
+		if len(out) > 0 {
+			c := smaller(n, out[0])
+			if c > 0 {
+				continue
+			}
+			if c < 0 {
+				out = out[:0]
+			}
+		}
+		out = append(out, n)
+	}
+	return out
 }
 
 // Tick performs one round of scheduling.
@@ -281,6 +340,12 @@ func (s *Scheduler) Tick(ctx context.Context, now time.Time) error {
 				least = append(least, n)
 			}
 		}
+		// Among the least-loaded nodes, a job that asked for resources takes
+		// the smallest machine that fits. Ties still take turns below.
+		if j.Requires.WantsResources() {
+			least = smallestNodes(least)
+		}
+
 		// With credit priority enabled, leave excess work in the pool queue
 		// until a node is free. Agent pickup uses created-at order, so stacking
 		// assignments on a busy node would discard the priority order.

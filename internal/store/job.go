@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"time"
 )
 
@@ -26,6 +27,42 @@ const (
 // Stores a job's required operating system.
 type Requires struct {
 	OS string `json:"os,omitempty"`
+
+	// Resource ranges the submitter picked. A node needs at least each Min
+	// and at most each Max to run the job; 0 means no limit on that side.
+	// DiskBytes is free space where the agent unpacks jobs.
+	MinCPUs      int   `json:"min_cpus,omitempty"`
+	MaxCPUs      int   `json:"max_cpus,omitempty"`
+	MinMemBytes  int64 `json:"min_mem_bytes,omitempty"`
+	MaxMemBytes  int64 `json:"max_mem_bytes,omitempty"`
+	MinDiskBytes int64 `json:"min_disk_bytes,omitempty"`
+	MaxDiskBytes int64 `json:"max_disk_bytes,omitempty"`
+}
+
+// CheckRanges reports what is wrong with the resource ranges, or nil.
+func (r Requires) CheckRanges() error {
+	for _, c := range []struct {
+		name     string
+		min, max int64
+	}{
+		{"cpus", int64(r.MinCPUs), int64(r.MaxCPUs)},
+		{"mem", r.MinMemBytes, r.MaxMemBytes},
+		{"disk", r.MinDiskBytes, r.MaxDiskBytes},
+	} {
+		if c.min < 0 || c.max < 0 {
+			return fmt.Errorf("%s range can't be negative", c.name)
+		}
+		if c.max != 0 && c.min > c.max {
+			return fmt.Errorf("%s minimum is bigger than its maximum", c.name)
+		}
+	}
+	return nil
+}
+
+// WantsResources reports whether the job asked for any CPU, memory or disk
+// minimum, which is when the scheduler prefers the smallest machine.
+func (r Requires) WantsResources() bool {
+	return r.MinCPUs > 0 || r.MinMemBytes > 0 || r.MinDiskBytes > 0
 }
 
 // Confirms node meets relay operating system requirements.

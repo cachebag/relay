@@ -395,6 +395,12 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 			return
 		}
 
+		// CPU, memory and disk ranges must make sense.
+		if err := req.Requires.CheckRanges(); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+
 		// Jobs default to one hour unless a timeout was supplied.
 		// Explicit zero, negative values, and values over 24 hours are invalid.
 		timeoutSeconds := store.DefaultJobTimeoutSeconds

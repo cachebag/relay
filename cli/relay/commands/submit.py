@@ -66,6 +66,77 @@ def parse_job_timeout(value: str) -> int:
     return seconds
 
 
+_SIZE = re.compile(r"(\d+(?:\.\d*)?|\.\d+)\s*([kmgt]?)i?b?", re.IGNORECASE)
+
+_BYTES_PER_UNIT = {"": None, "k": 1 << 10, "m": 1 << 20, "g": 1 << 30, "t": 1 << 40}
+
+
+def parse_size(value: str, default_unit: str) -> int:
+    """Convert a size such as 8G, 512MB or 1.5GiB to bytes. A plain number
+    is in default_unit ("m" or "g")."""
+    part = _SIZE.fullmatch(value.strip())
+    if part is None:
+        raise argparse.ArgumentTypeError(
+            f"{value!r} is not a size; use something like 512M, 8G or 1.5GB"
+        )
+    unit = part.group(2).lower() or default_unit
+    n = int(Decimal(part.group(1)) * _BYTES_PER_UNIT[unit])
+    if n <= 0:
+        raise argparse.ArgumentTypeError(f"{value!r} must be more than 0")
+    return n
+
+
+def parse_range(value: str, parse_one) -> tuple[int, int]:
+    """Read MIN, MIN-MAX, MIN- or -MAX into (min, max), 0 meaning no limit."""
+    low, dash, high = value.partition("-")
+    low, high = low.strip(), high.strip()
+    if not dash:
+        high = ""
+    if not low and not high:
+        raise argparse.ArgumentTypeError(f"{value!r} needs a number, like 4 or 4-8")
+    lo = parse_one(low) if low else 0
+    hi = parse_one(high) if high else 0
+    if hi and lo > hi:
+        raise argparse.ArgumentTypeError(
+            f"{value!r}: the minimum is bigger than the maximum"
+        )
+    return lo, hi
+
+
+def _count(value: str) -> int:
+    if not (value.isascii() and value.isdecimal()) or int(value) < 1:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a whole number of cores")
+    return int(value)
+
+
+def cpu_range(value: str) -> tuple[int, int]:
+    """--cpus 4, 4-8, 4- or -8."""
+    return parse_range(value, _count)
+
+
+def size_range(value: str) -> tuple[int, int]:
+    """--mem and --disk: 8G, 8G-16G, 8G- or -16G. A plain number is GB."""
+    return parse_range(value, lambda v: parse_size(v, "g"))
+
+
+def resource_requires(args) -> dict:
+    """The requires fields for --cpus, --mem and --disk."""
+    out = {}
+    for flag, (lo_key, hi_key) in {
+        "cpus": ("min_cpus", "max_cpus"),
+        "mem": ("min_mem_bytes", "max_mem_bytes"),
+        "disk": ("min_disk_bytes", "max_disk_bytes"),
+    }.items():
+        picked = getattr(args, flag, None)
+        if picked:
+            lo, hi = picked
+            if lo:
+                out[lo_key] = lo
+            if hi:
+                out[hi_key] = hi
+    return out
+
+
 def register(sub) -> None:
     p = sub.add_parser("submit", help="submit a job to the pool")
 
@@ -98,6 +169,27 @@ def register(sub) -> None:
         "--os",
         choices=["linux", "darwin", "windows"],
         help="required operating system for the job",
+    )
+
+    # What the job needs. The scheduler sends it to the smallest online
+    # machine inside every range; nothing fits means it waits in the queue.
+    p.add_argument(
+        "--cpus",
+        type=cpu_range,
+        metavar="RANGE",
+        help="CPU cores the machine needs: 4, 4-8, 4- (at least) or -8 (at most)",
+    )
+    p.add_argument(
+        "--mem",
+        type=size_range,
+        metavar="RANGE",
+        help="RAM the machine needs, e.g. 8G or 8G-16G (plain numbers are GB)",
+    )
+    p.add_argument(
+        "--disk",
+        type=size_range,
+        metavar="RANGE",
+        help="free disk space the machine needs, e.g. 20G (plain numbers are GB)",
     )
 
     # A job can carry its own files: a whole folder, or one script.
@@ -211,6 +303,7 @@ def submit(
     timeout_seconds: int | None = None,
     bundle: bytes | None = None,
     entry: str | None = None,
+    resources: dict | None = None,
 ) -> dict:
     """Submit a job using the logged-in pool token and user name. With a
     bundle, the job's files go along as a multipart upload and command is
@@ -225,6 +318,10 @@ def submit(
 
     if os is not None:
         body["requires"] = {"os": os}
+
+    # CPU, RAM and disk ranges go in requires too.
+    if resources:
+        body.setdefault("requires", {}).update(resources)
 
     if timeout_seconds is not None:
         body["timeout_seconds"] = timeout_seconds
@@ -386,6 +483,7 @@ def run(args) -> None:
             timeout_seconds=timeout_seconds,
             bundle=bundle,
             entry=entry,
+            resources=resource_requires(args),
         )
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code == 403:

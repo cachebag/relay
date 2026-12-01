@@ -9,6 +9,16 @@ without a pull request link their commit instead.
 
 ## [Unreleased]
 
+### Added
+
+- **Jobs pick the machine size they need.** `relay submit --cpus 4-8
+  --mem 8G --disk 20G` sends the job only to an online node inside every
+  range, and to the smallest one that fits, so big machines stay free. A
+  job nothing fits waits in the queue. Agents now report free disk as `disk_bytes`
+  and, with the sandbox, what one job gets as `job_cpus` and
+  `job_mem_bytes`, so a job asking for 8 cores doesn't land on a machine
+  that caps it at 4.
+
 ## [0.3.5] - 2026-11-29
 
 ### Added

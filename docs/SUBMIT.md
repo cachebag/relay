@@ -150,6 +150,20 @@ In `relay dash`, `j` does the same without the flags: type the folder or script,
 
 Linux nodes with the sandbox show a job only `/usr`, `/etc`, `/tmp`, `/dev`, `/proc` and its own folder, with no network. Anything the job runs has to be installed under `/usr` on the node or sent with the job in `--dir` or `--file`; programs in `/opt` or a home folder aren't there. See [CONTRIBUTE.md](CONTRIBUTE.md#where-jobs-run).
 
+## Pick the machine size
+
+Tell the scheduler how big a machine the job needs, as a range. Each one is `MIN`, `MIN-MAX`, `MIN-` (at least) or `-MAX` (at most):
+
+```sh
+relay submit --cpus 4-8 --mem 8G --disk 20G --dir ./crunch -- 10
+```
+
+- `--cpus` is CPU cores.
+- `--mem` is RAM, such as `8G` or `512M`. A plain number is GB.
+- `--disk` is free disk space on the node. A plain number is GB.
+
+The job goes to an online machine inside every range, and when there's a choice, the smallest one, so big machines stay free for jobs that need them. If no online machine fits, the job waits in the queue until one does. On a Linux node with the sandbox, cores and memory mean what one job gets there, which is half the machine unless its owner changed it, so `--cpus 8` needs a 16-core machine with the default cap.
+
 ## See what's in the pool
 
 ```sh
