@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from relay import binaries, procs, profile, services
+from relay.commands.submit import parse_size
 from relay.prompt import ask
 
 NAME = "relayd"
@@ -42,6 +43,13 @@ def register(sub) -> None:
         "--name",
         default=None,
         help="Tailscale hostname for --public (default relay)",
+    )
+    st.add_argument(
+        "--max-files",
+        type=max_files_mb,
+        default=None,
+        metavar="SIZE",
+        help="largest job files or job output to accept, e.g. 200MB (default 50MB)",
     )
     st.add_argument(
         "--service",
@@ -73,6 +81,46 @@ def register(sub) -> None:
     rs = ps.add_parser("restore", help="replace relay.db with a backup file")
     rs.add_argument("file", type=Path, help="database file to restore")
     rs.set_defaults(func=run_restore)
+
+
+def max_files_mb(value: str) -> int:
+    """--max-files 200MB, 1G or a plain number of MB, as whole MB."""
+    mb = parse_size(value, "m") // (1 << 20)
+    if mb < 1:
+        raise argparse.ArgumentTypeError("--max-files must be at least 1MB")
+    return mb
+
+
+DEFAULT_MAX_FILES_MB = 50
+
+
+def saved_max_files() -> int | None:
+    """The --max-files picked on an earlier start, in MB, if any."""
+    mb = profile.server().get("max_files_mb")
+    return mb if isinstance(mb, int) and mb > 0 else None
+
+
+def max_files_argv(args) -> list[str]:
+    """relayd's --max-files-mb: the --max-files given now, which is saved
+    for later starts, or else the one saved by an earlier start, so a plain
+    stop and start, or relay update, keeps the owner's limit. Nothing when
+    neither was ever picked, which leaves relayd's 50 MB default."""
+    mb = getattr(args, "max_files", None)
+    if mb:
+        profile.save_server(max_files_mb=mb)
+    else:
+        mb = saved_max_files()
+    return ["--max-files-mb", str(mb)] if mb else []
+
+
+def argv_max_files(argv: list[str]) -> int:
+    """The --max-files-mb in a relayd command line, or the 50 MB default."""
+    if "--max-files-mb" in argv:
+        try:
+            return int(argv[argv.index("--max-files-mb") + 1])
+        except IndexError, ValueError:
+            pass
+    return DEFAULT_MAX_FILES_MB
 
 
 def authkey() -> str:
@@ -156,6 +204,12 @@ def run_start(args) -> None:
     pid = procs.running(NAME)
     if pid:
         print(f"relayd is already running (pid {pid})")
+        wanted = getattr(args, "max_files", None)
+        if wanted and wanted != argv_max_files(procs.argv(NAME) or []):
+            print(
+                f"  its file limit is unchanged; run relay scheduler stop, then "
+                f"relay scheduler start --max-files {wanted}MB"
+            )
         run_status(args)
         return
     try:
@@ -165,7 +219,7 @@ def run_start(args) -> None:
 
     rotated = start_fresh_log()
 
-    argv = [str(binary), "--port", str(args.port)]
+    argv = [str(binary), "--port", str(args.port)] + max_files_argv(args)
     env = dict(os.environ)
     if args.public:
         argv += ["--public", "--name", args.name]
@@ -251,6 +305,7 @@ def running_flags() -> argparse.Namespace:
             public="--public" in argv,
             name=argv[argv.index("--name") + 1] if "--name" in argv else "relay",
             service=False,
+            max_files=argv_max_files(argv) if "--max-files-mb" in argv else None,
         )
     # Started by a CLI that did not record its flags. The saved address has
     # the port, and the log has the public address if there is one.
@@ -263,6 +318,7 @@ def running_flags() -> argparse.Namespace:
         public=bool(public),
         name=public[-1] if public else "relay",
         service=False,
+        max_files=None,
     )
 
 
@@ -277,6 +333,7 @@ def start_service(args, existing: bool) -> None:
             "port": int(argv[argv.index("--port") + 1]),
             "public": "--public" in argv,
             "name": argv[argv.index("--name") + 1] if "--name" in argv else "relay",
+            "max_files": argv_max_files(argv),
         }
         if any(
             getattr(args, name, None) is not None and getattr(args, name) != value
@@ -306,7 +363,7 @@ def start_service(args, existing: bool) -> None:
             binary = binaries.find(NAME)
         except binaries.MissingBinary as exc:
             raise services.ServiceError(str(exc)) from exc
-        argv = [str(binary), "--port", str(args.port)]
+        argv = [str(binary), "--port", str(args.port)] + max_files_argv(args)
         key = None
         if args.public:
             argv += ["--public", "--name", args.name]

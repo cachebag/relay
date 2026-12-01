@@ -18,6 +18,12 @@ without a pull request link their commit instead.
   and, with the sandbox, what one job gets as `job_cpus` and
   `job_mem_bytes`, so a job asking for 8 cores doesn't land on a machine
   that caps it at 4.
+- **The file size limit can be changed.** `relay scheduler start
+  --max-files 200MB` (relayd `--max-files-mb`) replaces the 50 MB cap on
+  job files and `out/`, and is remembered for later starts and `relay
+  update`. `GET /limits` tells the CLI and the dashboard the limit before
+  they upload. `relay submit --max-output 100MB` picks a smaller cap for
+  one job's `out/`.
 
 ## [0.3.5] - 2026-11-29
 

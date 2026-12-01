@@ -34,6 +34,15 @@ const (
 // maxOutputBundleBytes is store.MaxBundleBytes; a var so tests can lower it.
 var maxOutputBundleBytes int64 = store.MaxBundleBytes
 
+// outputLimit is how big job's out/ may be when packed: the limit relayd
+// put on the job, or maxOutputBundleBytes for a job from an older relayd.
+func outputLimit(job store.Job) int64 {
+	if job.Requires.MaxOutputBytes > 0 {
+		return job.Requires.MaxOutputBytes
+	}
+	return maxOutputBundleBytes
+}
+
 // errBundleRetry means the download failed in a way worth retrying: the
 // scheduler was unreachable or answered 5xx. The job is left as it is, and
 // the scheduler hands it back on the next poll.

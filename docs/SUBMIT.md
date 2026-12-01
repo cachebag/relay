@@ -122,7 +122,7 @@ print("wrote out/result.csv")
 relay submit --wait --dir ./crunch -- 10
 ```
 
-The folder is packed, sent with the job, and unpacked into the job's own empty folder on the node. `run.sh` runs there with the arguments after `--`. Anything the job writes to `out/` comes back with the result: `relay status` and the dashboard list the files, and `relay fetch` downloads them. Folders are capped at 50 MB packed, and `.git`, `__pycache__`, `.venv` and `node_modules` are left out.
+The folder is packed, sent with the job, and unpacked into the job's own empty folder on the node. `run.sh` runs there with the arguments after `--`. Anything the job writes to `out/` comes back with the result: `relay status` and the dashboard list the files, and `relay fetch` downloads them. Folders are capped at 50 MB packed unless the scheduler owner picked another limit with `relay scheduler start --max-files 200MB`, and `.git`, `__pycache__`, `.venv` and `node_modules` are left out.
 
 Once the job has finished, get its files with the job id:
 
@@ -163,6 +163,18 @@ relay submit --cpus 4-8 --mem 8G --disk 20G --dir ./crunch -- 10
 - `--disk` is free disk space on the node. A plain number is GB.
 
 The job goes to an online machine inside every range, and when there's a choice, the smallest one, so big machines stay free for jobs that need them. If no online machine fits, the job waits in the queue until one does. On a Linux node with the sandbox, cores and memory mean what one job gets there, which is half the machine unless its owner changed it, so `--cpus 8` needs a 16-core machine with the default cap.
+
+`--max-output 100MB` caps how much `out/` the job may send back. It can only be smaller than the scheduler's limit; a bigger `out/` is left on the node, and the job's stderr says why.
+
+## Change the file size limit
+
+Whoever runs the scheduler picks the most a job's files, or its `out/`, may be packed:
+
+```sh
+relay scheduler start --max-files 200MB
+```
+
+It's remembered, so a later `relay scheduler start` or `relay update` keeps it. Give `--max-files` again to change it; to change it on a scheduler installed with `--service`, run `relay scheduler stop --service` first, then `relay scheduler start --service --max-files 200MB`.
 
 ## See what's in the pool
 

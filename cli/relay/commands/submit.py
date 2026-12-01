@@ -119,8 +119,13 @@ def size_range(value: str) -> tuple[int, int]:
     return parse_range(value, lambda v: parse_size(v, "g"))
 
 
+def output_size(value: str) -> int:
+    """--max-output 100MB. A plain number is MB."""
+    return parse_size(value, "m")
+
+
 def resource_requires(args) -> dict:
-    """The requires fields for --cpus, --mem and --disk."""
+    """The requires fields for --cpus, --mem, --disk and --max-output."""
     out = {}
     for flag, (lo_key, hi_key) in {
         "cpus": ("min_cpus", "max_cpus"),
@@ -134,7 +139,24 @@ def resource_requires(args) -> dict:
                 out[lo_key] = lo
             if hi:
                 out[hi_key] = hi
+    max_output = getattr(args, "max_output", None)
+    if max_output:
+        out["max_output_bytes"] = max_output
     return out
+
+
+def fetch_limit(scheduler: str, client: httpx.Client | None = None) -> int:
+    """How big job files may be on this scheduler. An older relayd without
+    GET /limits, or one that can't be reached right now, gets the default;
+    the upload itself will say if that was wrong."""
+    client = client or httpx.Client(timeout=5)
+    try:
+        r = client.get(f"{scheduler.rstrip('/')}/limits")
+        r.raise_for_status()
+        limit = r.json().get("max_bundle_bytes")
+    except httpx.HTTPError, ValueError, AttributeError:
+        return MAX_BUNDLE_BYTES
+    return limit if isinstance(limit, int) and limit > 0 else MAX_BUNDLE_BYTES
 
 
 def register(sub) -> None:
@@ -191,6 +213,12 @@ def register(sub) -> None:
         metavar="RANGE",
         help="free disk space the machine needs, e.g. 20G (plain numbers are GB)",
     )
+    p.add_argument(
+        "--max-output",
+        type=output_size,
+        metavar="SIZE",
+        help="largest out/ to send back, e.g. 100MB; at most the scheduler's limit",
+    )
 
     # A job can carry its own files: a whole folder, or one script.
     p.add_argument(
@@ -240,11 +268,14 @@ class BundleError(ValueError):
 
 
 def make_bundle(
-    dir_arg: str | None, file_arg: str | None, entry: str | None
+    dir_arg: str | None,
+    file_arg: str | None,
+    entry: str | None,
+    limit: int | None = None,
 ) -> tuple[bytes | None, str | None]:
     """The bundle and entry for a folder or one script, or (None, None) for
     neither. Raises BundleError on a bad combination, a missing file or a
-    bundle over the cap. The CLI and the dash share this."""
+    bundle over limit, the scheduler's cap. The CLI and the dash share this."""
     if dir_arg and file_arg:
         raise BundleError("use --dir or --file, not both")
     if entry and not dir_arg:
@@ -272,21 +303,24 @@ def make_bundle(
             )
         bundle = build_bundle(root)
 
-    if len(bundle) > MAX_BUNDLE_BYTES:
+    if limit is None:
+        limit = MAX_BUNDLE_BYTES
+    if len(bundle) > limit:
         raise BundleError(
             f"job files are {len(bundle) / (1024 * 1024):.1f} MB packed, "
-            f"the limit is {MAX_BUNDLE_BYTES // (1024 * 1024)} MB"
+            f"the limit is {limit // (1024 * 1024)} MB"
         )
     return bundle, entry
 
 
-def bundle_from_args(args) -> tuple[bytes | None, str | None]:
+def bundle_from_args(args, limit: int | None = None) -> tuple[bytes | None, str | None]:
     """make_bundle for --dir, --file and --entry. Exits with the message."""
     try:
         return make_bundle(
             getattr(args, "dir", None),
             getattr(args, "file", None),
             getattr(args, "entry", None),
+            limit,
         )
     except BundleError as exc:
         print(f"relay: {exc}", file=sys.stderr)
@@ -319,7 +353,7 @@ def submit(
     if os is not None:
         body["requires"] = {"os": os}
 
-    # CPU, RAM and disk ranges go in requires too.
+    # CPU, RAM and disk ranges and the out/ limit go in requires too.
     if resources:
         body.setdefault("requires", {}).update(resources)
 
@@ -453,7 +487,12 @@ def run(args) -> None:
             )
             sys.exit(2)
 
-    bundle, entry = bundle_from_args(args)
+    # Check the folder against this scheduler's own limit, which its owner
+    # may have changed from 50 MB.
+    limit = None
+    if getattr(args, "dir", None) or getattr(args, "file", None):
+        limit = fetch_limit(args.scheduler)
+    bundle, entry = bundle_from_args(args, limit)
     if bundle is None and not args.command:
         print("relay: command is required, after --", file=sys.stderr)
         sys.exit(2)

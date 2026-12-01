@@ -55,6 +55,33 @@ Body:
 ok
 ```
 
+## Get File Limits
+
+### GET /limits
+
+Says how big job files may be on this relayd, so the CLI can refuse a folder before uploading it. Whoever runs relayd picks the limit with `--max-files-mb` (default `50`). No token is needed.
+
+#### Request
+
+```http
+GET /limits
+```
+
+#### Success Response
+
+Status:
+
+```text
+200 OK
+```
+
+Body:
+
+```json
+{"max_bundle_bytes": 52428800}
+```
+
+`max_bundle_bytes` caps both a job's files and the `out/` folder it sends back, as gzipped tars.
 
 ## Create a Pool
 
@@ -766,17 +793,18 @@ Example body:
 | --- | --- |
 | `command` | Command and arguments to execute. Must contain at least one value |
 | `submitter` | Name of the person submitting the job. Cannot be empty or whitespace |
-| `requires` | Optional. `{"os": "linux"}`, `darwin` or `windows`. When set, the job only runs on a node with that OS. Can also hold the resource ranges below |
+| `requires` | Optional. `{"os": "linux"}`, `darwin` or `windows`. When set, the job only runs on a node with that OS. Can also hold the resource ranges and output limit below |
 | `requires.min_cpus`, `requires.max_cpus` | Optional. CPU cores the job gets on the node, at least and at most: the node's `job_cpus` when it caps jobs, its `cpus` otherwise |
 | `requires.min_mem_bytes`, `requires.max_mem_bytes` | Optional. Memory the job gets on the node, in bytes: the node's `job_mem_bytes` when it caps jobs, its `mem_bytes` otherwise |
 | `requires.min_disk_bytes`, `requires.max_disk_bytes` | Optional. Free disk the node must have, in bytes. A node that doesn't report `disk_bytes` never meets a minimum |
+| `requires.max_output_bytes` | Optional. The most `out/` may be when it comes back, at most this relayd's limit. relayd fills in its own limit when it is left out |
 | `timeout_seconds` | Optional integer execution limit per attempt, from `1` to `86400` seconds (24 hours). Defaults to `3600` seconds (1 hour) if omitted |
 
 For each range, `0` or leaving it out means no limit on that side. The job only goes to an online node inside every range. Among the least busy of those, a job with any minimum goes to the smallest machine (fewest CPUs, then least memory, then least free disk), so big machines stay free for jobs that need them. When no online node fits, the job stays `queued`.
 
 #### Sending files with the job
 
-A job can carry its own files: a script or a whole folder, up to 50 MB as a gzipped tar. Send the request as a multipart form instead of JSON, with the JSON above in a part named `job` and the tar in a part named `bundle`:
+A job can carry its own files: a script or a whole folder, up to this relayd's limit as a gzipped tar (50 MB unless its owner changed it; see `GET /limits`). Send the request as a multipart form instead of JSON, with the JSON above in a part named `job` and the tar in a part named `bundle`:
 
 ```http
 POST /jobs
@@ -838,7 +866,7 @@ If the JSON request is malformed, the command is empty (and there is no bundle),
 400 Bad Request
 ```
 
-The same status, with a message, when a resource range is negative or its minimum is bigger than its maximum.
+The same status, with a message, when a resource range is negative or its minimum is bigger than its maximum, or when `requires.max_output_bytes` is negative or over this relayd's limit.
 
 With a bundle, the same status and a message saying which: the bundle is not a gzipped tar, `entry` is not in it, `entry` is not a relative path inside it, no `entry` was given and the tar has no `run.sh`, `run.ps1` or `run.cmd`, or `entry` was given without a bundle.
 
@@ -848,7 +876,7 @@ If the authorization header is missing, is not a Bearer token, or contains an un
 403 Forbidden
 ```
 
-If the bundle is bigger than 50 MB:
+If the bundle is bigger than this relayd's limit, the message names the limit:
 
 ```text
 413 Request Entity Too Large
@@ -938,7 +966,7 @@ A job that was sent with files also shows them. `entry` is the file the node run
 
 `submitter` records the name provided by the user who created the job.
 
-`requires` is the OS and resource ranges the submitter asked for, or `{}` if any machine will do.
+`requires` is the OS and resource ranges the submitter asked for, plus `max_output_bytes`, the most `out/` may be when it comes back. Jobs from before resource ranges may show `{}`.
 
 `node_id` is the node the scheduler assigned the job to, or empty while the job is queued.
 
@@ -1139,7 +1167,7 @@ The body may be at most 16 MiB.
 
 #### Sending the job's output files
 
-If the job wrote anything to `out/` in its folder, the node sends the result as a multipart form instead: the JSON above in a part named `result` and a gzipped tar of `out/` in a part named `output`, at most 50 MB. The tar's paths are relative to `out/`, so `out/result.csv` is `result.csv`. The scheduler stores the tar beside the job's input bundle, records its size as `output_bytes`, and lists its files as `output_files` on the job.
+If the job wrote anything to `out/` in its folder, the node sends the result as a multipart form instead: the JSON above in a part named `result` and a gzipped tar of `out/` in a part named `output`, at most this relayd's limit (50 MB unless its owner changed it). The agent leaves `out/` behind when it is over the job's `requires.max_output_bytes`. The tar's paths are relative to `out/`, so `out/result.csv` is `result.csv`. The scheduler stores the tar beside the job's input bundle, records its size as `output_bytes`, and lists its files as `output_files` on the job.
 
 #### Success Response
 
@@ -1175,7 +1203,7 @@ If the requested job does not exist:
 404 Not Found
 ```
 
-If the request body is larger than 16 MiB, or the output tar is larger than 50 MB:
+If the request body is larger than 16 MiB, or the output tar is larger than this relayd's limit:
 
 ```text
 413 Request Entity Too Large

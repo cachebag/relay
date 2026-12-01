@@ -1245,3 +1245,25 @@ def test_quitting_stops_a_preview_that_is_still_counting(
     drive(app, steps)
     assert stopped.is_set()
     assert time.monotonic() - started < 4
+
+
+def test_dash_checks_files_against_the_schedulers_limit(
+    cfg, calls, monkeypatch, tmp_path
+):
+    profile.save(SAVED)
+    sent = capture(monkeypatch)
+    root = folder(tmp_path)
+    monkeypatch.setattr(newjob.submit_cmd, "fetch_limit", lambda scheduler: 10)
+    app = DashApp(SCHED)
+
+    async def steps(pilot):
+        await settle(pilot)
+        await pilot.press("j")
+        await type_into(pilot, "#job-path", str(root))
+        app.screen.query_one("#job-path", Input).focus()
+        await pilot.press("enter")
+        await settle(pilot)
+        assert "the limit is 0 MB" in text(app.screen.query_one("#job-status"))
+
+    drive(app, steps)
+    assert sent == []

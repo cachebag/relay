@@ -351,8 +351,10 @@ class NewJobModal(ModalScreen[dict | None]):
         timeout: int | None,
     ) -> None:
         app = self.app
+        # Check the files against this scheduler's own limit, like the CLI.
+        limit = submit_cmd.fetch_limit(app.scheduler)
         try:
-            bundle, entry = submit_cmd.make_bundle(dir_arg, file_arg, entry)
+            bundle, entry = submit_cmd.make_bundle(dir_arg, file_arg, entry, limit)
         except (submit_cmd.BundleError, OSError) as exc:
             # The CLI's words name its flags; here they're fields.
             msg = str(exc).replace("--entry", "an entry").replace("--dir", "a folder")

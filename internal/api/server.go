@@ -32,6 +32,15 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 		w.Write([]byte("ok"))
 	})
 
+	// Tells the CLI how big job files may be on this scheduler, so it can
+	// refuse a folder before uploading it. Nothing secret, so no token.
+	mux.HandleFunc("GET /limits", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(struct {
+			MaxBundleBytes int64 `json:"max_bundle_bytes"`
+		}{cfg.maxBundle})
+	})
+
 	// Creates a new pool. Only the server admin can, so strangers can't make
 	// pools on someone else's relayd once it is on the internet.
 	mux.HandleFunc("POST /pools", func(w http.ResponseWriter, r *http.Request) {
@@ -336,7 +345,7 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 			Entry          string         `json:"entry"`
 		}
 
-		bundle, err := readJSONWithFile(w, r, "job", "bundle", &req)
+		bundle, err := readJSONWithFileMax(w, r, "job", "bundle", &req, cfg.maxBundle)
 		if errors.Is(err, errBundleTooBig) {
 			http.Error(w, "job "+err.Error(), http.StatusRequestEntityTooLarge)
 			return
@@ -395,10 +404,19 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 			return
 		}
 
-		// CPU, memory and disk ranges must make sense.
+		// CPU, memory and disk ranges must make sense, and the job's own
+		// out/ limit can only be smaller than this scheduler's. No pick
+		// means this scheduler's limit, written on the job for the agent.
 		if err := req.Requires.CheckRanges(); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
+		}
+		if req.Requires.MaxOutputBytes > cfg.maxBundle {
+			http.Error(w, "max_output_bytes is over this scheduler's limit of "+formatMB(cfg.maxBundle), http.StatusBadRequest)
+			return
+		}
+		if req.Requires.MaxOutputBytes == 0 {
+			req.Requires.MaxOutputBytes = cfg.maxBundle
 		}
 
 		// Jobs default to one hour unless a timeout was supplied.
@@ -680,7 +698,7 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 		if !isMultipart(r) {
 			r.Body = http.MaxBytesReader(w, r.Body, maxResultBytes)
 		}
-		output, err := readJSONWithFile(w, r, "result", "output", &req)
+		output, err := readJSONWithFileMax(w, r, "result", "output", &req, cfg.maxBundle)
 		if errors.Is(err, errBundleTooBig) {
 			http.Error(w, "output "+err.Error(), http.StatusRequestEntityTooLarge)
 			return

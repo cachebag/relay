@@ -7,6 +7,17 @@ import (
 	"github.com/cachebag/relay/internal/store"
 )
 
+// A job carries its own out/ limit from relayd; a job from an older relayd
+// falls back to the default.
+func TestOutputLimit(t *testing.T) {
+	if got := outputLimit(store.Job{Requires: store.Requires{MaxOutputBytes: 10 << 20}}); got != 10<<20 {
+		t.Errorf("job limit = %d, want %d", got, 10<<20)
+	}
+	if got := outputLimit(store.Job{}); got != maxOutputBundleBytes {
+		t.Errorf("no job limit = %d, want %d", got, maxOutputBundleBytes)
+	}
+}
+
 // freeDisk measures the drive even when the jobs folder doesn't exist yet.
 func TestFreeDiskOfMissingFolder(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "relay", "jobs")

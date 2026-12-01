@@ -17,6 +17,7 @@ func TestRequiresCheckRanges(t *testing.T) {
 		{"min over max", Requires{MinCPUs: 8, MaxCPUs: 4}, false},
 		{"negative min", Requires{MinMemBytes: -1}, false},
 		{"negative max", Requires{MaxDiskBytes: -1}, false},
+		{"negative output", Requires{MaxOutputBytes: -1}, false},
 	} {
 		if err := c.r.CheckRanges(); (err == nil) != c.ok {
 			t.Errorf("%s: CheckRanges() = %v, want ok=%v", c.name, err, c.ok)

@@ -37,6 +37,12 @@ type Requires struct {
 	MaxMemBytes  int64 `json:"max_mem_bytes,omitempty"`
 	MinDiskBytes int64 `json:"min_disk_bytes,omitempty"`
 	MaxDiskBytes int64 `json:"max_disk_bytes,omitempty"`
+
+	// MaxOutputBytes is the most out/ may be when it comes back. relayd
+	// sets it to the submitter's pick, or to its own limit when there was
+	// none, so the agent knows the limit without asking. 0 on jobs from an
+	// older relayd, where the agent falls back to MaxBundleBytes.
+	MaxOutputBytes int64 `json:"max_output_bytes,omitempty"`
 }
 
 // CheckRanges reports what is wrong with the resource ranges, or nil.
@@ -55,6 +61,9 @@ func (r Requires) CheckRanges() error {
 		if c.max != 0 && c.min > c.max {
 			return fmt.Errorf("%s minimum is bigger than its maximum", c.name)
 		}
+	}
+	if r.MaxOutputBytes < 0 {
+		return fmt.Errorf("max_output_bytes can't be negative")
 	}
 	return nil
 }

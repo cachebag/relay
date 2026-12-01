@@ -297,8 +297,8 @@ func (a *Agent) execute(ctx context.Context, job store.Job) {
 		switch path, size, err := packOutput(dir); {
 		case err != nil:
 			res.Stderr += fmt.Sprintf("relay: can't pack out/: %v\n", err)
-		case size > maxOutputBundleBytes:
-			res.Stderr += fmt.Sprintf("relay: out/ is %d MB, over the %d MB limit, files not returned\n", size>>20, maxOutputBundleBytes>>20)
+		case size > outputLimit(job):
+			res.Stderr += fmt.Sprintf("relay: out/ is %d MB, over the %d MB limit, files not returned\n", size>>20, outputLimit(job)>>20)
 			os.Remove(path)
 		case path != "":
 			outputPath = path
