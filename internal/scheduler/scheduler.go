@@ -15,6 +15,9 @@ import (
 // A job that keeps losing nodes cannot retry forever.
 const maxAttempts = 3
 
+// MaxAttempts is maxAttempts for the API, which caps a job's retries by it.
+const MaxAttempts = maxAttempts
+
 type Scheduler struct {
 	nodes   store.Registry
 	jobs    store.JobStore
@@ -76,6 +79,23 @@ func fitsResources(n store.Node, r store.Requires) bool {
 	return inRange(int64(cpus), int64(r.MinCPUs), int64(r.MaxCPUs)) &&
 		inRange(mem, r.MinMemBytes, r.MaxMemBytes) &&
 		inRange(n.DiskBytes, r.MinDiskBytes, r.MaxDiskBytes)
+}
+
+// preferUntried drops the machines r avoids, unless that would leave none.
+func preferUntried(nodes []store.Node, r store.Requires) []store.Node {
+	if len(r.AvoidNodes) == 0 {
+		return nodes
+	}
+	fresh := make([]store.Node, 0, len(nodes))
+	for _, n := range nodes {
+		if !r.Avoids(n.ID) {
+			fresh = append(fresh, n)
+		}
+	}
+	if len(fresh) == 0 {
+		return nodes
+	}
+	return fresh
 }
 
 // smallestNodes keeps only the smallest machines in nodes: fewest CPUs,
@@ -329,6 +349,10 @@ func (s *Scheduler) Tick(ctx context.Context, now time.Time) error {
 			continue
 		}
 
+		// A retry goes to a machine it hasn't failed on or been lost from,
+		// when one fits. Only those left means it tries one of them again.
+		filtered = preferUntried(filtered, j.Requires)
+
 		// Pick the least-loaded eligible node. Ties go round-robin so equal
 		// nodes take turns across ticks instead of the first one always winning.
 		least := make([]store.Node, 0, len(filtered))
@@ -425,6 +449,8 @@ func (s *Scheduler) requeueLost(ctx context.Context, now time.Time, nodes []stor
 			j.FinishedAt = &finished
 		} else {
 			j.Status = store.JobQueued
+			// Try another machine next, in case this one is the problem.
+			j.Requires.AvoidNode(lost)
 		}
 
 		// The next node starts the clock fresh.

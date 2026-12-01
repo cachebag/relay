@@ -1411,3 +1411,47 @@ def test_dash_warns_when_nothing_could_ever_fit(cfg, calls, monkeypatch, tmp_pat
     assert notes[0] == ("submitted j9", None)
     assert notes[1][1] == "warning"
     assert notes[1][0].startswith("no machines in this pool yet;")
+
+
+def test_j_sends_retries_and_remembers_them(cfg, calls, monkeypatch, tmp_path):
+    profile.save(SAVED)
+    sent = capture(monkeypatch)
+    root = folder(tmp_path)
+    app = DashApp(SCHED)
+
+    async def steps(pilot):
+        await settle(pilot)
+        await pilot.press("j")
+        await type_into(pilot, "#job-path", str(root))
+        await type_into(pilot, "#job-cpus", "4")
+        app.screen.query_one("#job-retries", Select).value = "2"
+        await pilot.pause()
+        app.screen.query_one("#job-path", Input).focus()
+        await pilot.press("enter")
+        await settle(pilot)
+        assert not isinstance(app.screen, NewJobModal)
+        await pilot.press("j")
+        await pilot.pause()
+        assert app.screen.query_one("#job-retries", Select).value == "2"
+
+    drive(app, steps)
+    assert sent[0]["resources"] == {"min_cpus": 4, "retries": 2}
+
+
+def test_j_with_no_retries_sends_none(cfg, calls, monkeypatch, tmp_path):
+    profile.save(SAVED)
+    sent = capture(monkeypatch)
+    root = folder(tmp_path)
+    app = DashApp(SCHED)
+
+    async def steps(pilot):
+        await settle(pilot)
+        await pilot.press("j")
+        assert app.screen.query_one("#job-retries", Select).value == "0"
+        await type_into(pilot, "#job-path", str(root))
+        app.screen.query_one("#job-path", Input).focus()
+        await pilot.press("enter")
+        await settle(pilot)
+
+    drive(app, steps)
+    assert sent[0]["resources"] is None

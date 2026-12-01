@@ -211,3 +211,44 @@ func TestWaitReason(t *testing.T) {
 		t.Errorf("all offline: %q", got)
 	}
 }
+
+// A retry goes to a machine the job hasn't failed on, and back to one only
+// when nothing else fits.
+func TestRetryPrefersAnotherMachine(t *testing.T) {
+	js := resourceTick(t,
+		[]store.Node{{ID: "bad", CPUs: 4}, {ID: "good", CPUs: 16}},
+		[]store.Job{{ID: "j", Command: []string{"x"}, Attempts: 1, Requires: store.Requires{Retries: 1, AvoidNodes: []string{"bad"}}}},
+	)
+	j, _ := js.Get(context.Background(), "j")
+	if j.NodeID != "good" {
+		t.Errorf("retry went to %q, want good", j.NodeID)
+	}
+
+	js = resourceTick(t,
+		[]store.Node{{ID: "only", CPUs: 4}},
+		[]store.Job{{ID: "j", Command: []string{"x"}, Attempts: 1, Requires: store.Requires{Retries: 1, AvoidNodes: []string{"only"}}}},
+	)
+	j, _ = js.Get(context.Background(), "j")
+	if j.NodeID != "only" {
+		t.Errorf("with one machine the retry went to %q, want only", j.NodeID)
+	}
+}
+
+// A job lost when its machine goes offline avoids that machine next time.
+func TestLostJobAvoidsItsMachine(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	reg := store.NewMem()
+	reg.Upsert(ctx, store.Node{ID: "gone", PoolID: "pool-a", LastSeen: now.Add(-time.Hour)})
+	js := store.NewMemJobs()
+	js.Create(ctx, store.Job{ID: "j", PoolID: "pool-a", Command: []string{"x"}, Status: store.JobRunning, NodeID: "gone", Attempts: 1, CreatedAt: now})
+	s := New(reg, js, nil)
+	s.started = now.Add(-2 * store.NodeTimeout)
+	if err := s.Tick(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	j, _ := js.Get(ctx, "j")
+	if j.Status != store.JobQueued || !j.Requires.Avoids("gone") {
+		t.Errorf("lost job: status %s avoid %v, want queued avoiding gone", j.Status, j.Requires.AvoidNodes)
+	}
+}

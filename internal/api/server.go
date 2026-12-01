@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"sort"
@@ -419,6 +420,12 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 		if req.Requires.MaxOutputBytes == 0 {
 			req.Requires.MaxOutputBytes = cfg.maxBundle
 		}
+		if req.Requires.Retries < 0 || req.Requires.Retries > scheduler.MaxAttempts-1 {
+			http.Error(w, fmt.Sprintf("retries must be from 0 to %d", scheduler.MaxAttempts-1), http.StatusBadRequest)
+			return
+		}
+		// Machines to avoid are relay's own bookkeeping, not the submitter's.
+		req.Requires.AvoidNodes = nil
 
 		// Jobs default to one hour unless a timeout was supplied.
 		// Explicit zero, negative values, and values over 24 hours are invalid.
@@ -790,6 +797,26 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 		j.ExitCode = *req.ExitCode
 		j.Stdout = req.Stdout
 		j.Stderr = req.Stderr
+
+		// A job that asked for retries runs again after a failure or time
+		// out, on another machine when one fits, until its retries or the
+		// attempt cap run out. The failed attempt's output stays on the job
+		// until the next one reports, and only the run that ends it is billed.
+		if j.ExitCode != 0 && j.Attempts <= j.Requires.Retries && j.Attempts < scheduler.MaxAttempts {
+			failedOn := j.NodeID
+			j.Requires.AvoidNode(failedOn)
+			j.Status = store.JobQueued
+			j.NodeID = ""
+			j.StartedAt = nil
+			j.FinishedAt = nil
+			if err := jobs.Update(r.Context(), j); err != nil {
+				http.Error(w, "store error", http.StatusInternalServerError)
+				return
+			}
+			log.Printf("job %s failed on %s (exit %d, attempt %d), retrying on another machine", j.ID, failedOn, j.ExitCode, j.Attempts)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		if j.ExitCode == 0 {
 			j.Status = store.JobDone
 		} else {

@@ -88,6 +88,7 @@ DataTable > .datatable--cursor { background: $primary 25%; }
 #newjob-modal .row > Vertical { height: auto; width: 1fr; }
 #newjob-modal .row > Vertical:first-of-type { margin-right: 2; }
 #newjob-modal #job-size-row > Vertical { margin-right: 1; }
+#newjob-modal #job-retries-box { margin-left: 2; }
 #newjob-modal #job-size-row > Vertical:last-of-type { margin-right: 0; }
 /* Scroll the new-job screen when the terminal is shorter than it. */
 #newjob-modal { max-height: 100%; overflow-y: auto; }

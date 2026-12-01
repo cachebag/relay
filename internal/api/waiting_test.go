@@ -96,3 +96,61 @@ func TestSubmitWarnsWhenNothingCouldEverFit(t *testing.T) {
 		t.Errorf("job that fits got warning %q", created.Warning)
 	}
 }
+
+// retries must be within the attempt cap, and a new job can't pick the
+// machines it avoids.
+func TestSubmitRetries(t *testing.T) {
+	h, jobs := newLimitsHandler(t)
+	if rec := postJob(h, `{"command":["x"],"submitter":"a","requires":{"retries":3}}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("retries 3 = %d, want 400", rec.Code)
+	}
+	rec := postJob(h, `{"command":["x"],"submitter":"a","requires":{"retries":2,"avoid_nodes":["n9"]}}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("retries 2 = %d %s", rec.Code, rec.Body)
+	}
+	var created struct{ ID string }
+	json.NewDecoder(rec.Body).Decode(&created)
+	j, _ := jobs.Get(context.Background(), created.ID)
+	if j.Requires.Retries != 2 || len(j.Requires.AvoidNodes) != 0 {
+		t.Errorf("requires = %+v, want retries 2 and no avoided nodes", j.Requires)
+	}
+}
+
+// A job with retries left goes back in the queue after a failure, marked
+// to avoid the machine it failed on, and isn't billed for that run.
+func TestFailedJobWithRetriesIsRequeued(t *testing.T) {
+	started := time.Now().UTC().Add(-time.Minute)
+	h, jobs := newJobHandler(t, store.Job{
+		ID: "j", Command: []string{"x"}, Status: store.JobRunning, NodeID: "n1",
+		Attempts: 1, StartedAt: &started, Requires: store.Requires{Retries: 1},
+	})
+	if code := postResult(h, "j", `{"node_id":"n1","attempt":1,"exit_code":3,"stderr":"boom"}`); code != http.StatusNoContent {
+		t.Fatalf("result = %d", code)
+	}
+	j, _ := jobs.Get(context.Background(), "j")
+	if j.Status != store.JobQueued || j.NodeID != "" || !j.Requires.Avoids("n1") || j.FinishedAt != nil {
+		t.Fatalf("after failure: status %s node %q avoid %v, want queued, no node, avoiding n1", j.Status, j.NodeID, j.Requires.AvoidNodes)
+	}
+	if j.Stderr != "boom" {
+		t.Errorf("failed attempt's stderr = %q, want it kept until the next run", j.Stderr)
+	}
+
+	// The second run fails too, and with no retries left the job fails.
+	j.Status, j.NodeID, j.Attempts = store.JobRunning, "n2", 2
+	jobs.Update(context.Background(), j)
+	postResult(h, "j", `{"node_id":"n2","attempt":2,"exit_code":3}`)
+	j, _ = jobs.Get(context.Background(), "j")
+	if j.Status != store.JobFailed {
+		t.Errorf("after retries ran out: status %s, want failed", j.Status)
+	}
+}
+
+// Without retries a failure is final, as before.
+func TestFailedJobWithoutRetriesFails(t *testing.T) {
+	h, jobs := newJobHandler(t, store.Job{ID: "j", Command: []string{"x"}, Status: store.JobRunning, NodeID: "n1", Attempts: 1})
+	postResult(h, "j", `{"node_id":"n1","attempt":1,"exit_code":1}`)
+	j, _ := jobs.Get(context.Background(), "j")
+	if j.Status != store.JobFailed || len(j.Requires.AvoidNodes) != 0 {
+		t.Errorf("status %s avoid %v, want failed with nothing avoided", j.Status, j.Requires.AvoidNodes)
+	}
+}

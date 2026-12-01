@@ -2,6 +2,8 @@ import argparse
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
+import pytest
+
 from relay.commands import nodes as nodes_command
 from relay.commands import status
 from relay.commands import submit as submit_command
@@ -84,3 +86,20 @@ def test_submit_warns_when_nothing_could_ever_fit(capsys):
     assert "waits in the queue until a machine that fits joins" in err
     submit_command.warn_never_fits({"id": "j"})
     assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("value, want", [("0", 0), ("1", 1), ("2", 2)])
+def test_retries_flag(value, want):
+    assert submit_command.retry_count(value) == want
+
+
+@pytest.mark.parametrize("value", ["3", "-1", "two"])
+def test_retries_flag_refuses(value):
+    with pytest.raises(argparse.ArgumentTypeError):
+        submit_command.retry_count(value)
+
+
+def test_retries_go_in_requires():
+    args = argparse.Namespace(retries=2)
+    assert submit_command.resource_requires(args) == {"retries": 2}
+    assert submit_command.resource_requires(argparse.Namespace(retries=0)) == {}

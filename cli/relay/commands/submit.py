@@ -142,6 +142,9 @@ def resource_requires(args) -> dict:
     max_output = getattr(args, "max_output", None)
     if max_output:
         out["max_output_bytes"] = max_output
+    retries = getattr(args, "retries", None)
+    if retries:
+        out["retries"] = retries
     return out
 
 
@@ -158,6 +161,13 @@ def warn_never_fits(job: dict) -> None:
     message = never_fits_message(job)
     if message:
         print(f"relay: warning: {message}", file=sys.stderr)
+
+
+def retry_count(value: str) -> int:
+    """--retries: 0 to 2, since a job is placed at most 3 times."""
+    if not (value.isascii() and value.isdecimal()) or not 0 <= int(value) <= 2:
+        raise argparse.ArgumentTypeError(f"{value!r} must be 0, 1 or 2")
+    return int(value)
 
 
 def fetch_limit(scheduler: str, client: httpx.Client | None = None) -> int:
@@ -233,6 +243,13 @@ def register(sub) -> None:
         type=output_size,
         metavar="SIZE",
         help="largest out/ to send back, e.g. 100MB; at most the scheduler's limit",
+    )
+    p.add_argument(
+        "--retries",
+        type=retry_count,
+        metavar="N",
+        help="run again up to N times (0-2) if the job fails or times out, "
+        "on another machine when one fits (default 0)",
     )
 
     # A job can carry its own files: a whole folder, or one script.

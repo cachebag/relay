@@ -797,6 +797,8 @@ Example body:
 | `requires.min_cpus`, `requires.max_cpus` | Optional. CPU cores the job gets on the node, at least and at most: the node's `job_cpus` when it caps jobs, its `cpus` otherwise |
 | `requires.min_mem_bytes`, `requires.max_mem_bytes` | Optional. Memory the job gets on the node, in bytes: the node's `job_mem_bytes` when it caps jobs, its `mem_bytes` otherwise |
 | `requires.min_disk_bytes`, `requires.max_disk_bytes` | Optional. Free disk the node must have, in bytes. A node that doesn't report `disk_bytes` never meets a minimum |
+| `requires.retries` | Optional. `0` to `2`. How many more times to run the job after it fails or times out, on another machine when one fits. `0`, the default, fails it the first time |
+| `requires.avoid_nodes` | Set by relayd, ignored on a new job. The nodes this job failed on or was lost from |
 | `requires.max_output_bytes` | Optional. The most `out/` may be when it comes back, at most this relayd's limit. relayd fills in its own limit when it is left out |
 | `timeout_seconds` | Optional integer execution limit per attempt, from `1` to `86400` seconds (24 hours). Defaults to `3600` seconds (1 hour) if omitted |
 
@@ -876,7 +878,7 @@ If the JSON request is malformed, the command is empty (and there is no bundle),
 400 Bad Request
 ```
 
-The same status, with a message, when a resource range is negative or its minimum is bigger than its maximum, or when `requires.max_output_bytes` is negative or over this relayd's limit.
+The same status, with a message, when a resource range is negative or its minimum is bigger than its maximum, when `requires.max_output_bytes` is negative or over this relayd's limit, or when `requires.retries` is not `0` to `2`.
 
 With a bundle, the same status and a message saying which: the bundle is not a gzipped tar, `entry` is not in it, `entry` is not a relative path inside it, no `entry` was given and the tar has no `run.sh`, `run.ps1` or `run.cmd`, or `entry` was given without a bundle.
 
@@ -1000,6 +1002,8 @@ If a node stops heartbeating for 30 seconds while holding an `assigned` or `runn
 The next scheduling attempt can only place the job onto another node belonging to the same pool.
 
 After three unsuccessful placements due to node loss, the job is marked `failed` instead of being requeued.
+
+The lost node goes on the job's `requires.avoid_nodes`, and so does a node a job with retries failed on (see below). The scheduler places the job on any other node that fits first, and goes back to an avoided one only when nothing else can run it.
 
 Jobs created before pool ownership was introduced may have empty `pool_id` and `submitter` fields.
 
@@ -1191,7 +1195,7 @@ Status:
 
 The result was accepted and stored.
 
-The job is marked `done` if `exit_code` is 0, otherwise `failed`.
+The job is marked `done` if `exit_code` is 0, otherwise `failed`. A job submitted with `requires.retries` that fails or times out goes back to `queued` instead, while it has retries left and is under the 3-placement cap: the node goes on `requires.avoid_nodes`, `stdout`, `stderr` and `exit_code` keep the failed attempt's until the next one reports, and only the attempt that finishes the job is billed.
 
 No response body is returned.
 

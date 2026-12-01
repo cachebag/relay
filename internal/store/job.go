@@ -43,6 +43,33 @@ type Requires struct {
 	// none, so the agent knows the limit without asking. 0 on jobs from an
 	// older relayd, where the agent falls back to MaxBundleBytes.
 	MaxOutputBytes int64 `json:"max_output_bytes,omitempty"`
+
+	// Retries is how many more times a job that fails or times out is
+	// run again, on another machine when one fits. 0, the default, fails
+	// it the first time, so a broken script doesn't quietly run again.
+	Retries int `json:"retries,omitempty"`
+	// AvoidNodes lists the machines this job already failed on or lost.
+	// The scheduler places a retry elsewhere when any other machine fits,
+	// and only goes back to one of these when nothing else can run it.
+	// relayd keeps this list; it ignores one sent with a new job.
+	AvoidNodes []string `json:"avoid_nodes,omitempty"`
+}
+
+// Avoids reports whether the job already failed on, or lost, node id.
+func (r Requires) Avoids(id string) bool {
+	for _, n := range r.AvoidNodes {
+		if n == id {
+			return true
+		}
+	}
+	return false
+}
+
+// AvoidNode adds node id to the machines to avoid, once.
+func (r *Requires) AvoidNode(id string) {
+	if id != "" && !r.Avoids(id) {
+		r.AvoidNodes = append(r.AvoidNodes, id)
+	}
 }
 
 // CheckRanges reports what is wrong with the resource ranges, or nil.

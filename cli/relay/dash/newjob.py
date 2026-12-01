@@ -23,6 +23,9 @@ from relay.commands import submit as submit_cmd
 from relay.dash import picker
 
 TARGETS = ("any", "linux", "darwin", "windows")
+# relay submit --retries: how many more times a job that fails or times out
+# runs, on another machine when one fits. A job is placed at most 3 times.
+RETRIES = (("no retries", "0"), ("1 retry", "1"), ("2 retries", "2"))
 # The preview stops counting here. A job's own folder is far smaller, and a
 # path typed one character at a time passes through ~ on the way.
 SCAN_LIMIT = 20_000
@@ -250,8 +253,16 @@ class NewJobModal(ModalScreen[dict | None]):
                     yield Static("time limit", classes="label")
                     yield Input(
                         last.get("timeout", ""),
-                        placeholder="1h (default), up to 24h",
+                        placeholder="1h, up to 24h",
                         id="job-timeout",
+                    )
+                with Vertical(id="job-retries-box"):
+                    yield Static("if it fails", classes="label")
+                    yield Select(
+                        RETRIES,
+                        value=last.get("retries", "0"),
+                        allow_blank=False,
+                        id="job-retries",
                     )
             # The machine the job needs, on one row: the scheduler sends it
             # to the smallest online machine inside every range.
@@ -282,6 +293,7 @@ class NewJobModal(ModalScreen[dict | None]):
             "args": self.query_one("#job-args", Input).value,
             "target": str(self.query_one("#job-target", Select).value),
             "timeout": self.query_one("#job-timeout", Input).value.strip(),
+            "retries": str(self.query_one("#job-retries", Select).value),
             **{
                 key: self.query_one(
                     f"#job-{key.replace('_', '-')}", Input
@@ -374,6 +386,9 @@ class NewJobModal(ModalScreen[dict | None]):
         except ValueError as exc:
             self.say(str(exc), error=True)
             return
+        # Retries ride along with the sizes in requires, like --retries.
+        if f["retries"] in ("1", "2"):
+            resources["retries"] = int(f["retries"])
         path = expand(f["path"])
         is_file = path.is_file()
         self.say("packing…")

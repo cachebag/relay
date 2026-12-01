@@ -35,6 +35,10 @@ without a pull request link their commit instead.
 - **`relay nodes` and the dashboard show PER JOB and DISK.** The cores and
   memory one job gets after the sandbox cap, and free disk, which is what
   `--cpus`, `--mem` and `--disk` are matched against.
+- **Jobs can retry on another machine.** `relay submit --retries 1` or `2`,
+  or **if it fails** on the dashboard's new-job screen, runs a job that fails or times out again, on a machine it hasn't failed
+  on when one fits. A job lost to a machine going offline also avoids that
+  machine next time. Only the attempt that finishes a job is billed.
 
 ## [0.3.5] - 2026-11-29
 
