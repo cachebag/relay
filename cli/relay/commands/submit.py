@@ -66,6 +66,124 @@ def parse_job_timeout(value: str) -> int:
     return seconds
 
 
+_SIZE = re.compile(r"(\d+(?:\.\d*)?|\.\d+)\s*([kmgt]?)i?b?", re.IGNORECASE)
+
+_BYTES_PER_UNIT = {"": None, "k": 1 << 10, "m": 1 << 20, "g": 1 << 30, "t": 1 << 40}
+
+
+def parse_size(value: str, default_unit: str) -> int:
+    """Convert a size such as 8G, 512MB or 1.5GiB to bytes. A plain number
+    is in default_unit ("m" or "g")."""
+    part = _SIZE.fullmatch(value.strip())
+    if part is None:
+        raise argparse.ArgumentTypeError(
+            f"{value!r} is not a size; use something like 512M, 8G or 1.5GB"
+        )
+    unit = part.group(2).lower() or default_unit
+    n = int(Decimal(part.group(1)) * _BYTES_PER_UNIT[unit])
+    if n <= 0:
+        raise argparse.ArgumentTypeError(f"{value!r} must be more than 0")
+    return n
+
+
+def parse_range(value: str, parse_one) -> tuple[int, int]:
+    """Read MIN, MIN-MAX, MIN- or -MAX into (min, max), 0 meaning no limit."""
+    low, dash, high = value.partition("-")
+    low, high = low.strip(), high.strip()
+    if not dash:
+        high = ""
+    if not low and not high:
+        raise argparse.ArgumentTypeError(f"{value!r} needs a number, like 4 or 4-8")
+    lo = parse_one(low) if low else 0
+    hi = parse_one(high) if high else 0
+    if hi and lo > hi:
+        raise argparse.ArgumentTypeError(
+            f"{value!r}: the minimum is bigger than the maximum"
+        )
+    return lo, hi
+
+
+def _count(value: str) -> int:
+    if not (value.isascii() and value.isdecimal()) or int(value) < 1:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a whole number of cores")
+    return int(value)
+
+
+def cpu_range(value: str) -> tuple[int, int]:
+    """--cpus 4, 4-8, 4- or -8."""
+    return parse_range(value, _count)
+
+
+def size_range(value: str) -> tuple[int, int]:
+    """--mem and --disk: 8G, 8G-16G, 8G- or -16G. A plain number is GB."""
+    return parse_range(value, lambda v: parse_size(v, "g"))
+
+
+def output_size(value: str) -> int:
+    """--max-output 100MB. A plain number is MB."""
+    return parse_size(value, "m")
+
+
+def resource_requires(args) -> dict:
+    """The requires fields for --cpus, --mem, --disk and --max-output."""
+    out = {}
+    for flag, (lo_key, hi_key) in {
+        "cpus": ("min_cpus", "max_cpus"),
+        "mem": ("min_mem_bytes", "max_mem_bytes"),
+        "disk": ("min_disk_bytes", "max_disk_bytes"),
+    }.items():
+        picked = getattr(args, flag, None)
+        if picked:
+            lo, hi = picked
+            if lo:
+                out[lo_key] = lo
+            if hi:
+                out[hi_key] = hi
+    max_output = getattr(args, "max_output", None)
+    if max_output:
+        out["max_output_bytes"] = max_output
+    retries = getattr(args, "retries", None)
+    if retries:
+        out["retries"] = retries
+    return out
+
+
+def never_fits_message(job: dict) -> str | None:
+    """What to tell the submitter when relayd says no machine in the pool,
+    online or not, could ever run the job. None when one could."""
+    warning = job.get("warning")
+    if not warning:
+        return None
+    return f"{warning}; the job waits in the queue until a machine that fits joins"
+
+
+def warn_never_fits(job: dict) -> None:
+    message = never_fits_message(job)
+    if message:
+        print(f"relay: warning: {message}", file=sys.stderr)
+
+
+def retry_count(value: str) -> int:
+    """--retries: 0 to 2, since a job is placed at most 3 times."""
+    if not (value.isascii() and value.isdecimal()) or not 0 <= int(value) <= 2:
+        raise argparse.ArgumentTypeError(f"{value!r} must be 0, 1 or 2")
+    return int(value)
+
+
+def fetch_limit(scheduler: str, client: httpx.Client | None = None) -> int:
+    """How big job files may be on this scheduler. An older relayd without
+    GET /limits, or one that can't be reached right now, gets the default;
+    the upload itself will say if that was wrong."""
+    client = client or httpx.Client(timeout=5)
+    try:
+        r = client.get(f"{scheduler.rstrip('/')}/limits")
+        r.raise_for_status()
+        limit = r.json().get("max_bundle_bytes")
+    except httpx.HTTPError, ValueError, AttributeError:
+        return MAX_BUNDLE_BYTES
+    return limit if isinstance(limit, int) and limit > 0 else MAX_BUNDLE_BYTES
+
+
 def register(sub) -> None:
     p = sub.add_parser("submit", help="submit a job to the pool")
 
@@ -98,6 +216,40 @@ def register(sub) -> None:
         "--os",
         choices=["linux", "darwin", "windows"],
         help="required operating system for the job",
+    )
+
+    # What the job needs. The scheduler sends it to the smallest online
+    # machine inside every range; nothing fits means it waits in the queue.
+    p.add_argument(
+        "--cpus",
+        type=cpu_range,
+        metavar="RANGE",
+        help="CPU cores the machine needs: 4, 4-8, 4- (at least) or -8 (at most)",
+    )
+    p.add_argument(
+        "--mem",
+        type=size_range,
+        metavar="RANGE",
+        help="RAM the machine needs, e.g. 8G or 8G-16G (plain numbers are GB)",
+    )
+    p.add_argument(
+        "--disk",
+        type=size_range,
+        metavar="RANGE",
+        help="free disk space the machine needs, e.g. 20G (plain numbers are GB)",
+    )
+    p.add_argument(
+        "--max-output",
+        type=output_size,
+        metavar="SIZE",
+        help="largest out/ to send back, e.g. 100MB; at most the scheduler's limit",
+    )
+    p.add_argument(
+        "--retries",
+        type=retry_count,
+        metavar="N",
+        help="run again up to N times (0-2) if the job fails or times out, "
+        "on another machine when one fits (default 0)",
     )
 
     # A job can carry its own files: a whole folder, or one script.
@@ -148,11 +300,14 @@ class BundleError(ValueError):
 
 
 def make_bundle(
-    dir_arg: str | None, file_arg: str | None, entry: str | None
+    dir_arg: str | None,
+    file_arg: str | None,
+    entry: str | None,
+    limit: int | None = None,
 ) -> tuple[bytes | None, str | None]:
     """The bundle and entry for a folder or one script, or (None, None) for
     neither. Raises BundleError on a bad combination, a missing file or a
-    bundle over the cap. The CLI and the dash share this."""
+    bundle over limit, the scheduler's cap. The CLI and the dash share this."""
     if dir_arg and file_arg:
         raise BundleError("use --dir or --file, not both")
     if entry and not dir_arg:
@@ -180,21 +335,24 @@ def make_bundle(
             )
         bundle = build_bundle(root)
 
-    if len(bundle) > MAX_BUNDLE_BYTES:
+    if limit is None:
+        limit = MAX_BUNDLE_BYTES
+    if len(bundle) > limit:
         raise BundleError(
             f"job files are {len(bundle) / (1024 * 1024):.1f} MB packed, "
-            f"the limit is {MAX_BUNDLE_BYTES // (1024 * 1024)} MB"
+            f"the limit is {limit // (1024 * 1024)} MB"
         )
     return bundle, entry
 
 
-def bundle_from_args(args) -> tuple[bytes | None, str | None]:
+def bundle_from_args(args, limit: int | None = None) -> tuple[bytes | None, str | None]:
     """make_bundle for --dir, --file and --entry. Exits with the message."""
     try:
         return make_bundle(
             getattr(args, "dir", None),
             getattr(args, "file", None),
             getattr(args, "entry", None),
+            limit,
         )
     except BundleError as exc:
         print(f"relay: {exc}", file=sys.stderr)
@@ -211,6 +369,7 @@ def submit(
     timeout_seconds: int | None = None,
     bundle: bytes | None = None,
     entry: str | None = None,
+    resources: dict | None = None,
 ) -> dict:
     """Submit a job using the logged-in pool token and user name. With a
     bundle, the job's files go along as a multipart upload and command is
@@ -225,6 +384,10 @@ def submit(
 
     if os is not None:
         body["requires"] = {"os": os}
+
+    # CPU, RAM and disk ranges and the out/ limit go in requires too.
+    if resources:
+        body.setdefault("requires", {}).update(resources)
 
     if timeout_seconds is not None:
         body["timeout_seconds"] = timeout_seconds
@@ -356,7 +519,12 @@ def run(args) -> None:
             )
             sys.exit(2)
 
-    bundle, entry = bundle_from_args(args)
+    # Check the folder against this scheduler's own limit, which its owner
+    # may have changed from 50 MB.
+    limit = None
+    if getattr(args, "dir", None) or getattr(args, "file", None):
+        limit = fetch_limit(args.scheduler)
+    bundle, entry = bundle_from_args(args, limit)
     if bundle is None and not args.command:
         print("relay: command is required, after --", file=sys.stderr)
         sys.exit(2)
@@ -386,6 +554,7 @@ def run(args) -> None:
             timeout_seconds=timeout_seconds,
             bundle=bundle,
             entry=entry,
+            resources=resource_requires(args),
         )
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code == 403:
@@ -408,6 +577,7 @@ def run(args) -> None:
         sys.exit(1)
 
     print(f"{job['id']}  {job['status']}", flush=True)
+    warn_never_fits(job)
 
     # Wait for completion if requested, using only the local polling timeout.
     # Otherwise, return immediately after submitting the job.

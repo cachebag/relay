@@ -12,6 +12,17 @@ type handlerConfig struct {
 	// db is the scheduler's SQLite database. Nil means this handler
 	// cannot serve /admin/backup.
 	db *store.SQLite
+	// maxBundle caps job files in and out/ coming back, as gzipped tars.
+	// The scheduler owner picks it; 0 means MaxBundleBytes.
+	maxBundle int64
+}
+
+// WithMaxBundleBytes sets the most a job's files and its out/ may be, as
+// gzipped tars. 0 or less keeps the default MaxBundleBytes.
+func WithMaxBundleBytes(n int64) Option {
+	return func(c *handlerConfig) {
+		c.maxBundle = n
+	}
 }
 
 // WithBundles turns on job files, stored in b.
@@ -41,6 +52,9 @@ func newHandlerConfig(opts []Option) handlerConfig {
 	}
 	if c.publicURL == nil {
 		c.publicURL = func() string { return "" }
+	}
+	if c.maxBundle <= 0 {
+		c.maxBundle = MaxBundleBytes
 	}
 	return c
 }

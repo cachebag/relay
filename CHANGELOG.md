@@ -9,6 +9,37 @@ without a pull request link their commit instead.
 
 ## [Unreleased]
 
+### Added
+
+- **Jobs pick the machine size they need.** `relay submit --cpus 4-8
+  --mem 8G --disk 20G`, or the new fields on the dashboard's new-job
+  screen, send the job only to an online node inside every range, and to
+  the smallest one that fits, so big machines stay free. A job nothing
+  fits waits in the queue. Agents now report free disk as `disk_bytes`
+  and, with the sandbox, what one job gets as `job_cpus` and
+  `job_mem_bytes`, so a job asking for 8 cores doesn't land on a machine
+  that caps it at 4.
+- **The file size limit can be changed.** `relay scheduler start
+  --max-files 200MB` (relayd `--max-files-mb`) replaces the 50 MB cap on
+  job files and `out/`, and is remembered for later starts and `relay
+  update`. `GET /limits` tells the CLI and the dashboard the limit before
+  they upload. `relay submit --max-output 100MB` picks a smaller cap for
+  one job's `out/`.
+- **A waiting job says why.** A queued job that no online machine fits
+  gets `waiting` from `GET /jobs/{id}`, such as "no online machine gives a
+  job 8 GB of memory (most: 4 GB of memory on akrm-laptop)", shown by
+  `relay status` and the dashboard's job view.
+- **`relay submit` warns when nothing could ever run the job.** When no
+  machine in the pool, online or offline, fits, `POST /jobs` returns a
+  `warning` that the CLI and the dashboard show. The job still queues.
+- **`relay nodes` and the dashboard show PER JOB and DISK.** The cores and
+  memory one job gets after the sandbox cap, and free disk, which is what
+  `--cpus`, `--mem` and `--disk` are matched against.
+- **Jobs can retry on another machine.** `relay submit --retries 1` or `2`,
+  or **if it fails** on the dashboard's new-job screen, runs a job that fails or times out again, on a machine it hasn't failed
+  on when one fits. A job lost to a machine going offline also avoids that
+  machine next time. Only the attempt that finishes a job is billed.
+
 ## [0.3.5] - 2026-11-29
 
 ### Added

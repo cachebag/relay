@@ -28,6 +28,29 @@ def status(iso: str) -> str:
     return "online" if seconds_ago(iso) < 30 else "offline"
 
 
+def gib(n: int) -> str:
+    """Bytes as GB the way relay submit's --mem and --disk read them."""
+    return f"{n / (1 << 30):.1f}".removesuffix(".0") + "GB"
+
+
+def per_job(n: dict) -> str:
+    """The cores and memory one job gets on n, which is what relay submit's
+    --cpus and --mem are matched against: the sandbox's cap when the node
+    has one (half the machine by default), the whole machine otherwise."""
+    cpus = n.get("cpus", 0)
+    mem = n.get("mem_bytes", 0)
+    if 0 < n.get("job_cpus", 0) < cpus:
+        cpus = n["job_cpus"]
+    if 0 < n.get("job_mem_bytes", 0) < mem:
+        mem = n["job_mem_bytes"]
+    return f"{cpus}c {gib(mem)}"
+
+
+def free_disk(n: dict) -> str:
+    """Free disk where jobs unpack, or - from an agent too old to say."""
+    return gib(n["disk_bytes"]) if n.get("disk_bytes") else "-"
+
+
 def run(args) -> None:
     prof = profile.require_login()
     try:
@@ -49,7 +72,7 @@ def run(args) -> None:
         sys.exit(1)
     print(
         f"{'HOST':<16} {'ID':<12} {'OWNER':<12} {'STATUS':<8} {'OS/ARCH':<14} "
-        f"{'CPU':>4} {'MEM':>8}  {'SEEN':>9}  {'POOL':<16}"
+        f"{'CPU':>4} {'MEM':>8}  {'PER JOB':<11} {'DISK':>7}  {'SEEN':>9}  {'POOL':<16}"
     )
     for n in rows:
         gb = n["mem_bytes"] / 1e9
@@ -61,6 +84,8 @@ def run(args) -> None:
             f"{n['os'] + '/' + n['arch']:<14} "
             f"{n['cpus']:>4} "
             f"{gb:>6.1f}GB  "
+            f"{per_job(n):<11} "
+            f"{free_disk(n):>7}  "
             f"{seconds_ago(n['last_seen']):>4}s ago  "
             f"{n.get('pool_id', ''):<16}"
         )

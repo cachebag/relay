@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -47,7 +48,7 @@ func TestSQLiteJobsMigratesOwnership(t *testing.T) {
 		if got.PoolID != "" || got.Submitter != "" {
 			t.Fatalf("legacy job ownership: pool=%q submitter=%q, want empty", got.PoolID, got.Submitter)
 		}
-		if got.Requires != (Requires{}) {
+		if !reflect.DeepEqual(got.Requires, Requires{}) {
 			t.Fatalf("legacy job requires = %+v, want empty", got.Requires)
 		}
 	}

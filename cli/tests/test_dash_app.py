@@ -1245,3 +1245,213 @@ def test_quitting_stops_a_preview_that_is_still_counting(
     drive(app, steps)
     assert stopped.is_set()
     assert time.monotonic() - started < 4
+
+
+def test_j_sends_machine_size_and_remembers_it(cfg, calls, monkeypatch, tmp_path):
+    profile.save(SAVED)
+    sent = capture(monkeypatch)
+    root = folder(tmp_path)
+    app = DashApp(SCHED)
+
+    async def steps(pilot):
+        await settle(pilot)
+        await pilot.press("j")
+        await type_into(pilot, "#job-path", str(root))
+        await type_into(pilot, "#job-cpus", "4-8")
+        await type_into(pilot, "#job-mem", "8G")
+        await type_into(pilot, "#job-disk", "20")
+        await type_into(pilot, "#job-max-output", "100MB")
+        app.screen.query_one("#job-path", Input).focus()
+        await pilot.press("enter")
+        await settle(pilot)
+        assert not isinstance(app.screen, NewJobModal)
+        # Opening it again starts from the last job's sizes too.
+        await pilot.press("j")
+        await pilot.pause()
+        assert app.screen.query_one("#job-cpus", Input).value == "4-8"
+        assert app.screen.query_one("#job-max-output", Input).value == "100MB"
+
+    drive(app, steps)
+    assert sent[0]["resources"] == {
+        "min_cpus": 4,
+        "max_cpus": 8,
+        "min_mem_bytes": 8 << 30,
+        "min_disk_bytes": 20 << 30,
+        "max_output_bytes": 100 << 20,
+    }
+    # The dash asked the scheduler for its file limit before packing.
+    assert ("GET", "/limits", None) in calls
+
+
+def test_j_without_machine_size_sends_no_resources(cfg, calls, monkeypatch, tmp_path):
+    profile.save(SAVED)
+    sent = capture(monkeypatch)
+    root = folder(tmp_path)
+    app = DashApp(SCHED)
+
+    async def steps(pilot):
+        await settle(pilot)
+        await pilot.press("j")
+        await type_into(pilot, "#job-path", str(root))
+        app.screen.query_one("#job-path", Input).focus()
+        await pilot.press("enter")
+        await settle(pilot)
+
+    drive(app, steps)
+    assert sent[0]["resources"] is None
+
+
+def test_bad_machine_size_names_the_box(cfg, calls, monkeypatch, tmp_path):
+    profile.save(SAVED)
+    sent = capture(monkeypatch)
+    root = folder(tmp_path)
+    app = DashApp(SCHED)
+
+    async def steps(pilot):
+        await settle(pilot)
+        await pilot.press("j")
+        await type_into(pilot, "#job-path", str(root))
+        await type_into(pilot, "#job-mem", "16G-8G")
+        app.screen.query_one("#job-path", Input).focus()
+        await pilot.press("enter")
+        await settle(pilot)
+        status = app.screen.query_one("#job-status")
+        assert text(status).startswith("memory:") and status.has_class("failed")
+        assert isinstance(app.screen, NewJobModal)
+
+    drive(app, steps)
+    assert sent == []
+
+
+def test_dash_checks_files_against_the_schedulers_limit(
+    cfg, calls, monkeypatch, tmp_path
+):
+    profile.save(SAVED)
+    sent = capture(monkeypatch)
+    root = folder(tmp_path)
+    monkeypatch.setattr(newjob.submit_cmd, "fetch_limit", lambda scheduler: 10)
+    app = DashApp(SCHED)
+
+    async def steps(pilot):
+        await settle(pilot)
+        await pilot.press("j")
+        await type_into(pilot, "#job-path", str(root))
+        app.screen.query_one("#job-path", Input).focus()
+        await pilot.press("enter")
+        await settle(pilot)
+        assert "the limit is 0 MB" in text(app.screen.query_one("#job-status"))
+
+    drive(app, steps)
+    assert sent == []
+
+
+def test_nodes_table_shows_per_job_and_disk(cfg, calls):
+    profile.save(SAVED)
+    app = DashApp(SCHED)
+
+    async def steps(pilot):
+        await settle(pilot)
+        nodes = app.query_one("#nodes")
+        capped = {
+            **NODE,
+            "job_cpus": 2,
+            "job_mem_bytes": 4 << 30,
+            "disk_bytes": 50 << 30,
+        }
+        nodes.show([capped])
+        labels = [str(c.label) for c in nodes.columns.values()]
+        row = [str(c) for c in nodes.get_row_at(0)]
+        assert row[labels.index("PER JOB")] == "2c 4GB"
+        assert row[labels.index("DISK")] == "50GB"
+
+    drive(app, steps)
+
+
+def test_job_view_says_why_a_queued_job_waits(cfg, calls, monkeypatch):
+    profile.save(SAVED)
+    monkeypatch.setitem(JOB, "status", "queued")
+    monkeypatch.setitem(JOB, "waiting", "no online windows machine")
+    app = DashApp(SCHED)
+
+    async def steps(pilot):
+        await settle(pilot)
+        await pilot.press("enter")
+        await settle(pilot)
+        summary = text(app.screen.query_one("#job-summary"))
+        assert "waiting    no online windows machine" in summary
+
+    drive(app, steps)
+
+
+def test_dash_warns_when_nothing_could_ever_fit(cfg, calls, monkeypatch, tmp_path):
+    profile.save(SAVED)
+    root = folder(tmp_path)
+
+    def fake_submit(scheduler, command, token, submitter, **kw):
+        return {
+            "id": "j9",
+            "status": "queued",
+            "warning": "no machines in this pool yet",
+        }
+
+    monkeypatch.setattr(submit_cmd, "submit", fake_submit)
+    app = DashApp(SCHED)
+    notes = []
+    app.notify = lambda msg, **kw: notes.append((msg, kw.get("severity")))
+
+    async def steps(pilot):
+        await settle(pilot)
+        await pilot.press("j")
+        await type_into(pilot, "#job-path", str(root))
+        app.screen.query_one("#job-path", Input).focus()
+        await pilot.press("enter")
+        await settle(pilot)
+
+    drive(app, steps)
+    assert notes[0] == ("submitted j9", None)
+    assert notes[1][1] == "warning"
+    assert notes[1][0].startswith("no machines in this pool yet;")
+
+
+def test_j_sends_retries_and_remembers_them(cfg, calls, monkeypatch, tmp_path):
+    profile.save(SAVED)
+    sent = capture(monkeypatch)
+    root = folder(tmp_path)
+    app = DashApp(SCHED)
+
+    async def steps(pilot):
+        await settle(pilot)
+        await pilot.press("j")
+        await type_into(pilot, "#job-path", str(root))
+        await type_into(pilot, "#job-cpus", "4")
+        app.screen.query_one("#job-retries", Select).value = "2"
+        await pilot.pause()
+        app.screen.query_one("#job-path", Input).focus()
+        await pilot.press("enter")
+        await settle(pilot)
+        assert not isinstance(app.screen, NewJobModal)
+        await pilot.press("j")
+        await pilot.pause()
+        assert app.screen.query_one("#job-retries", Select).value == "2"
+
+    drive(app, steps)
+    assert sent[0]["resources"] == {"min_cpus": 4, "retries": 2}
+
+
+def test_j_with_no_retries_sends_none(cfg, calls, monkeypatch, tmp_path):
+    profile.save(SAVED)
+    sent = capture(monkeypatch)
+    root = folder(tmp_path)
+    app = DashApp(SCHED)
+
+    async def steps(pilot):
+        await settle(pilot)
+        await pilot.press("j")
+        assert app.screen.query_one("#job-retries", Select).value == "0"
+        await type_into(pilot, "#job-path", str(root))
+        app.screen.query_one("#job-path", Input).focus()
+        await pilot.press("enter")
+        await settle(pilot)
+
+    drive(app, steps)
+    assert sent[0]["resources"] is None
