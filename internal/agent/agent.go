@@ -65,6 +65,10 @@ type Agent struct {
 	removed       bool
 	rotatedWarned bool
 	rejected      bool
+
+	identityDir string
+	draining    bool
+	left        bool
 }
 
 // New returns an Agent for node n that talks to the scheduler at schedulerURL
@@ -107,7 +111,8 @@ func newAgentWithDirs(schedulerURL, poolToken string, n store.Node, cacheDir, id
 		// allows tests to use shorter intervals.
 		retryInterval: 10 * time.Second,
 
-		cacheDir: cacheDir,
+		cacheDir:    cacheDir,
+		identityDir: identityDir,
 	}
 	a.loadPending()
 	return a
@@ -142,6 +147,12 @@ func isConnectionError(err error) bool {
 //
 // Kept separate from Run so tests can call it directly.
 func (a *Agent) Tick(ctx context.Context) {
+	if mode := readDrain(a.identityDir, a.poolToken); mode != DrainNone {
+		if a.drainTick(ctx, mode) {
+			return
+		}
+	}
+
 	// Send the node heartbeat to the scheduler.
 	err := Send(ctx, a.client, a.schedulerURL, a.node, a.poolToken)
 	if err != nil {
@@ -214,6 +225,10 @@ func (a *Agent) Tick(ctx context.Context) {
 	}
 
 	if !a.flushPending(ctx) {
+		return
+	}
+
+	if a.draining {
 		return
 	}
 
@@ -381,8 +396,14 @@ func (a *Agent) Run(ctx context.Context, interval time.Duration) error {
 	defer ticker.Stop()
 	defer a.wg.Wait()
 
+	wake := a.watchDrain(ctx, time.Second)
+
 	for {
 		a.Tick(ctx)
+		if a.left {
+			stopJob()
+			return ErrLeft
+		}
 		// Removed by the pool admin: stop the job and return ErrRemoved, so
 		// relay-agent exits 0 with a clear reason instead of retrying a
 		// heartbeat that will never be accepted. The deferred wg.Wait lets
@@ -400,6 +421,29 @@ func (a *Agent) Run(ctx context.Context, interval time.Duration) error {
 		case <-ticker.C:
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-wake:
 		}
 	}
+}
+
+func (a *Agent) watchDrain(ctx context.Context, interval time.Duration) <-chan struct{} {
+	wake := make(chan struct{}, 1)
+	go func() {
+		t := time.NewTicker(interval)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if a.readyToLeave() {
+					select {
+					case wake <- struct{}{}:
+					default:
+					}
+				}
+			}
+		}
+	}()
+	return wake
 }

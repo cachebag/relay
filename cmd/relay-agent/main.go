@@ -59,6 +59,9 @@ func reportExit(w io.Writer, err error) (code int, handled bool) {
 	case errors.Is(err, agent.ErrBadToken):
 		fmt.Fprintln(w, agent.RejectedExitMsg)
 		return 1, true
+	case errors.Is(err, agent.ErrLeft):
+		fmt.Fprintln(w, agent.LeftExitMsg)
+		return 0, true
 	default:
 		return 0, false
 	}
