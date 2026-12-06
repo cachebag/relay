@@ -123,7 +123,7 @@ func ownerFlag(fs *flag.FlagSet) *string {
 // Prints command-line usage information and an example showing how to join a Relay pool.
 func printUsage(w io.Writer, fs *flag.FlagSet) {
 	fmt.Fprintln(w, "Usage: relay-agent [options]")
-	fmt.Fprintln(w, "       relay-agent leave [--scheduler URL] [--pool-token TOKEN]")
+	fmt.Fprintln(w, "       relay-agent leave [--scheduler URL] [--pool-token TOKEN] [--drain]")
 	fmt.Fprintln(w, "       relay-agent uninstall [--scheduler URL --pool-token TOKEN]")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Example:")

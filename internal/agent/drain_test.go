@@ -216,3 +216,28 @@ func TestDrainSendsAPendingResultFirst(t *testing.T) {
 		t.Fatalf("requests = %v, want %v", got, want)
 	}
 }
+
+func TestNodeOnline(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer tok" {
+			http.Error(w, "invalid pool token", http.StatusForbidden)
+			return
+		}
+		w.Write([]byte(`[{"id":"on","status":"online"},{"id":"off","status":"offline"}]`))
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+
+	if on, err := NodeOnline(ctx, srv.Client(), srv.URL, "on", "tok"); err != nil || !on {
+		t.Errorf("online node: %v, %v", on, err)
+	}
+	if on, err := NodeOnline(ctx, srv.Client(), srv.URL, "off", "tok"); err != nil || on {
+		t.Errorf("offline node: %v, %v", on, err)
+	}
+	if _, err := NodeOnline(ctx, srv.Client(), srv.URL, "gone", "tok"); !errors.Is(err, ErrUnknownNode) {
+		t.Errorf("unknown node: %v, want ErrUnknownNode", err)
+	}
+	if _, err := NodeOnline(ctx, srv.Client(), srv.URL, "on", "bad"); !errors.Is(err, ErrNotInPool) {
+		t.Errorf("bad token: %v, want ErrNotInPool", err)
+	}
+}

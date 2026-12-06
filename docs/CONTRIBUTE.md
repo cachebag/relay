@@ -158,6 +158,8 @@ Stop the agent first (Ctrl-C), then run `leave` with the same scheduler and toke
 
 The machine disappears from `relay nodes` right away, any job it was running goes to another machine, and the agent deletes the files it kept on this machine. If the agent is still running, its next heartbeat joins the pool again.
 
+To let the running agent finish its current job first, leave it running and add `--drain`: it stops taking new work, reports the job's result, then leaves the pool and exits. Press Ctrl+C twice to leave right away instead, which puts the job back in the queue.
+
 ## Uninstall the agent
 
 `uninstall` removes everything the agent put on this machine. Give it the scheduler and token to leave the pool at the same time:

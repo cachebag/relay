@@ -4,9 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -133,4 +136,38 @@ func (a *Agent) drainTick(ctx context.Context, mode DrainMode) bool {
 	clearDrain(a.identityDir, a.poolToken)
 	a.left = true
 	return true
+}
+
+func NodeOnline(ctx context.Context, client *http.Client, schedulerURL, nodeID, token string) (bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(schedulerURL, "/")+"/nodes", nil)
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := client.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return false, ErrNotInPool
+	default:
+		return false, fmt.Errorf("scheduler returned %d", resp.StatusCode)
+	}
+	var nodes []struct {
+		ID     string `json:"id"`
+		Status string `json:"status"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&nodes); err != nil {
+		return false, err
+	}
+	for _, n := range nodes {
+		if n.ID == nodeID {
+			return n.Status == "online", nil
+		}
+	}
+	return false, ErrUnknownNode
 }

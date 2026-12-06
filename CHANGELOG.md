@@ -9,6 +9,15 @@ without a pull request link their commit instead.
 
 ## [Unreleased]
 
+### Added
+
+- **`relay-agent leave --drain`.** Run it while the agent is still running:
+  the agent stops taking new work, finishes its current job and reports the
+  result, then leaves the pool and exits. With no job running it leaves at
+  once. Pressing Ctrl+C twice leaves right away and puts the job back in the
+  queue without using an attempt. The 0.2.0 entry for `relay-agent leave`
+  listed `--drain` before it existed.
+
 ## [0.3.5] - 2026-11-29
 
 ### Added
