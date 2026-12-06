@@ -66,9 +66,10 @@ type Agent struct {
 	rotatedWarned bool
 	rejected      bool
 
-	identityDir string
-	draining    bool
-	left        bool
+	identityDir  string
+	draining     bool
+	left         bool
+	drainStopped bool
 }
 
 // New returns an Agent for node n that talks to the scheduler at schedulerURL
@@ -404,6 +405,9 @@ func (a *Agent) Run(ctx context.Context, interval time.Duration) error {
 			stopJob()
 			return ErrLeft
 		}
+		if a.drainStopped {
+			return ErrDrainStopped
+		}
 		// Removed by the pool admin: stop the job and return ErrRemoved, so
 		// relay-agent exits 0 with a clear reason instead of retrying a
 		// heartbeat that will never be accepted. The deferred wg.Wait lets
@@ -444,6 +448,7 @@ func (a *Agent) watchDrain(ctx context.Context, interval time.Duration) <-chan s
 				}
 			}
 		}
-	}()
+	}(
+	)
 	return wake
 }

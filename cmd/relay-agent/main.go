@@ -62,6 +62,9 @@ func reportExit(w io.Writer, err error) (code int, handled bool) {
 	case errors.Is(err, agent.ErrLeft):
 		fmt.Fprintln(w, agent.LeftExitMsg)
 		return 0, true
+	case errors.Is(err, agent.ErrDrainStopped):
+		fmt.Fprintln(w, agent.DrainStoppedExitMsg)
+		return 0, true
 	default:
 		return 0, false
 	}

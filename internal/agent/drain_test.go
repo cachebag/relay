@@ -241,3 +241,58 @@ func TestNodeOnline(t *testing.T) {
 		t.Errorf("bad token: %v, want ErrNotInPool", err)
 	}
 }
+
+func TestDrainStopFinishesWithoutLeaving(t *testing.T) {
+	s := newDrainServer(t)
+	a, dir, started, release := newDrainAgent(t, s)
+	ctx := context.Background()
+
+	a.Tick(ctx)
+	<-started
+	requestDrain(dir, "tok", DrainStop)
+	s.log()
+	a.Tick(ctx)
+	if got := s.log(); len(got) != 1 || got[0] != "POST /nodes/heartbeat" {
+		t.Fatalf("while the job runs, requests = %v, want only a heartbeat", got)
+	}
+
+	close(release)
+	waitIdle(t, a)
+	a.Tick(ctx)
+
+	got := s.log()
+	if len(got) != 1 || got[0] != "POST /jobs/job1/result" {
+		t.Fatalf("after the job, requests = %v, want only its result", got)
+	}
+	if !a.drainStopped || a.left {
+		t.Errorf("drainStopped %v, left %v, want stopped without leaving", a.drainStopped, a.left)
+	}
+	if acked, waiting := drainState(dir, "tok"); acked || waiting {
+		t.Error("the stop request is still there after stopping")
+	}
+}
+
+func TestRunReturnsErrDrainStopped(t *testing.T) {
+	s := newDrainServer(t)
+	a, dir, started, release := newDrainAgent(t, s)
+
+	done := make(chan error, 1)
+	go func() { done <- a.Run(context.Background(), time.Hour) }()
+	<-started
+	requestDrain(dir, "tok", DrainStop)
+	close(release)
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrDrainStopped) {
+			t.Fatalf("Run returned %v, want ErrDrainStopped", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run didn't stop after the job")
+	}
+	for _, r := range s.log() {
+		if strings.HasPrefix(r, "DELETE") {
+			t.Errorf("stop --drain left the pool: %v", r)
+		}
+	}
+}

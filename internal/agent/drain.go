@@ -21,11 +21,16 @@ const (
 	DrainNone DrainMode = iota
 	DrainFinish
 	DrainNow
+	DrainStop
 )
 
 var ErrLeft = errors.New("left the pool")
 
 const LeftExitMsg = "relay-agent: left the pool"
+
+var ErrDrainStopped = errors.New("stopped after finishing its job")
+
+const DrainStoppedExitMsg = "relay-agent: stopped after finishing its job"
 
 func drainPath(dir, token string) string {
 	sum := sha256.Sum256([]byte(token))
@@ -41,8 +46,11 @@ func requestDrain(dir, token string, mode DrainMode) error {
 		return errors.New("no cache directory to leave a drain request in")
 	}
 	word := "finish"
-	if mode == DrainNow {
+	switch mode {
+	case DrainNow:
 		word = "now"
+	case DrainStop:
+		word = "stop"
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -62,8 +70,11 @@ func readDrain(dir, token string) DrainMode {
 	if err != nil {
 		return DrainNone
 	}
-	if strings.TrimSpace(string(data)) == "now" {
+	switch strings.TrimSpace(string(data)) {
+	case "now":
 		return DrainNow
+	case "stop":
+		return DrainStop
 	}
 	return DrainFinish
 }
@@ -101,7 +112,7 @@ func (a *Agent) readyToLeave() bool {
 	switch readDrain(a.identityDir, a.poolToken) {
 	case DrainNow:
 		return true
-	case DrainFinish:
+	case DrainFinish, DrainStop:
 		return !a.busy.Load()
 	}
 	return false
@@ -116,13 +127,22 @@ func (a *Agent) drainTick(ctx context.Context, mode DrainMode) bool {
 		if a.busy.Load() && mode == DrainFinish {
 			log.Printf("draining: finishing the running job, then leaving the pool")
 		}
+		if a.busy.Load() && mode == DrainStop {
+			log.Printf("draining: finishing the running job, then stopping")
+		}
 	}
 
-	if mode == DrainFinish && a.busy.Load() {
+	finishing := mode == DrainFinish || mode == DrainStop
+	if finishing && a.busy.Load() {
 		return false
 	}
-	if mode == DrainFinish && !a.flushPending(ctx) {
+	if finishing && !a.flushPending(ctx) {
 		return false
+	}
+	if mode == DrainStop {
+		clearDrain(a.identityDir, a.poolToken)
+		a.drainStopped = true
+		return true
 	}
 	if mode == DrainNow && a.busy.Load() {
 		log.Printf("leaving now; the running job goes back in the queue")
