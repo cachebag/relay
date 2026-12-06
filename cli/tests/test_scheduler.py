@@ -637,3 +637,78 @@ def test_restore_replaces_database_when_stopped(cfg, monkeypatch, capsys):
     assert not (cfg / "relay.db-wal").exists()
     assert not (cfg / "relay.db-shm").exists()
     assert "database restored" in capsys.readouterr().out
+
+
+def started_argv(fake_relayd):
+    return fake_relayd[-1][1]
+
+
+def test_max_files_is_remembered_across_stop_and_start(cfg, fake_relayd, capsys):
+    scheduler.run_start(ns(max_files=200))
+    assert started_argv(fake_relayd)[-2:] == ["--max-files-mb", "200"]
+    scheduler.run_stop(ns())
+    # A plain start later keeps the owner's limit.
+    scheduler.run_start(ns())
+    assert started_argv(fake_relayd)[-2:] == ["--max-files-mb", "200"]
+    assert profile.server()["max_files_mb"] == 200
+    scheduler.run_stop(ns())
+    # A new pick replaces it.
+    scheduler.run_start(ns(max_files=75))
+    assert started_argv(fake_relayd)[-2:] == ["--max-files-mb", "75"]
+
+
+def test_no_max_files_leaves_relayds_default(cfg, fake_relayd, capsys):
+    scheduler.run_start(ns())
+    assert "--max-files-mb" not in started_argv(fake_relayd)
+    assert "max_files_mb" not in profile.server()
+
+
+def test_running_flags_carry_max_files(cfg, monkeypatch):
+    monkeypatch.setattr(
+        procs,
+        "argv",
+        lambda name: ["relayd", "--port", "8080", "--max-files-mb", "200"],
+    )
+    assert scheduler.running_flags().max_files == 200
+    monkeypatch.setattr(procs, "argv", lambda name: ["relayd", "--port", "8080"])
+    assert scheduler.running_flags().max_files is None
+
+
+def test_start_while_running_says_how_to_change_the_limit(
+    cfg, fake_relayd, monkeypatch, capsys
+):
+    scheduler.run_start(ns())
+    capsys.readouterr()
+    monkeypatch.setattr(procs, "argv", lambda name: started_argv(fake_relayd))
+    scheduler.run_start(ns(max_files=200))
+    out = capsys.readouterr().out
+    assert "already running" in out
+    assert "relay scheduler start --max-files 200MB" in out
+
+
+def test_existing_service_refuses_a_different_max_files(cfg, monkeypatch):
+    parser = argparse.ArgumentParser()
+    scheduler.register(parser.add_subparsers(dest="command", required=True))
+    saved = ["relayd", "--port", "8080", "--max-files-mb", "200"]
+    monkeypatch.setattr(services, "installed", lambda: True)
+    monkeypatch.setattr(services, "configuration", lambda: saved)
+    monkeypatch.setattr(services, "state", lambda: "active")
+    monkeypatch.setattr(scheduler, "run_status", lambda args: None)
+
+    args = parser.parse_args(
+        ["scheduler", "start", "--service", "--max-files", "300MB"]
+    )
+    with pytest.raises(SystemExit) as exc:
+        scheduler.run_start(args)
+    assert "run relay scheduler stop --service first to change them" in str(exc.value)
+
+    # The same limit, or none given, starts the service as saved.
+    for options in (["--max-files", "200MB"], []):
+        args = parser.parse_args(["scheduler", "start", "--service", *options])
+        scheduler.run_start(args)
+
+
+def test_existing_service_without_the_flag_has_the_default(cfg, monkeypatch):
+    assert scheduler.argv_max_files(["relayd", "--port", "8080"]) == 50
+    assert scheduler.argv_max_files(["relayd", "--max-files-mb", "200"]) == 200
+    assert scheduler.argv_max_files(["relayd", "--max-files-mb"]) == 50

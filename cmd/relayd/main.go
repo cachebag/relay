@@ -81,8 +81,20 @@ func main() {
 		"Relay directory for saved settings and Tailscale state (default: per-user config)",
 	)
 
+	// The most a job's files, or the out/ folder it sends back, may be as a
+	// gzipped tar. Submitters can pick less for their own job's out/.
+	maxFilesMB := flag.Int(
+		"max-files-mb",
+		int(store.MaxBundleBytes>>20),
+		"Largest job files or job output to accept, in MB (gzipped tar)",
+	)
+
 	// Makes the 'flag' package inspect cli arguments.
 	flag.Parse()
+	if *maxFilesMB < 1 {
+		fmt.Fprintln(os.Stderr, "relayd: --max-files-mb must be at least 1")
+		os.Exit(2)
+	}
 	var output io.Writer = os.Stdout
 	var diagnostics io.Writer = os.Stderr
 	if *logPath != "" {
@@ -181,7 +193,8 @@ func main() {
 	handler := api.NewHandler(reg, pools, jobs, credits, server,
 		api.WithPublicURL(func() string { return publicURL.Load().(string) }),
 		api.WithBundles(bundles),
-		api.WithDatabase(reg))
+		api.WithDatabase(reg),
+		api.WithMaxBundleBytes(int64(*maxFilesMB)<<20))
 
 	// With --public, join the tailnet and serve the same handler on the
 	// Funnel listener too. A failure here is fatal on purpose: silently

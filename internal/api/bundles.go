@@ -27,6 +27,62 @@ const maxJSONPartBytes = 1 << 20
 // errBundleTooBig is answered as 413.
 var errBundleTooBig = fmt.Errorf("files must be %d MB or less", MaxBundleBytes>>20)
 
+// bundleTooBig is errBundleTooBig with the scheduler's own limit in the
+// message, for a relayd whose owner changed the limit.
+type bundleTooBig struct{ limit int64 }
+
+func (e bundleTooBig) Error() string {
+	return fmt.Sprintf("files must be %s or less", formatMB(e.limit))
+}
+
+// Is lets errors.Is(err, errBundleTooBig) keep working for callers.
+func (e bundleTooBig) Is(target error) bool { return target == errBundleTooBig }
+
+// formatMB writes a byte count as whole MB, or with one decimal under 1 MB.
+func formatMB(n int64) string {
+	if n%(1<<20) == 0 {
+		return fmt.Sprintf("%d MB", n>>20)
+	}
+	return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+}
+
+// readJSONWithFileMax is readJSONWithFile with the scheduler's own limit
+// in place of MaxBundleBytes. A file over limit is reported as an error
+// that matches errBundleTooBig and names limit.
+func readJSONWithFileMax(w http.ResponseWriter, r *http.Request, jsonField, fileField string, v any, limit int64) (multipart.File, error) {
+	if !isMultipart(r) {
+		return nil, json.NewDecoder(r.Body).Decode(v)
+	}
+	tooBig := bundleTooBig{limit}
+	r.Body = http.MaxBytesReader(w, r.Body, limit+maxJSONPartBytes)
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			return nil, tooBig
+		}
+		return nil, fmt.Errorf("invalid multipart form: %w", err)
+	}
+	raw := r.FormValue(jsonField)
+	if raw == "" {
+		return nil, fmt.Errorf("missing %s part", jsonField)
+	}
+	if err := json.Unmarshal([]byte(raw), v); err != nil {
+		return nil, err
+	}
+	f, hdr, err := r.FormFile(fileField)
+	if errors.Is(err, http.ErrMissingFile) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if hdr.Size > limit {
+		f.Close()
+		return nil, tooBig
+	}
+	return f, nil
+}
+
 // isMultipart reports whether the request body is a multipart form, which
 // is how a job's files travel alongside its JSON.
 func isMultipart(r *http.Request) bool {

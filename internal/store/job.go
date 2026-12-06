@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"time"
 )
 
@@ -26,6 +27,78 @@ const (
 // Stores a job's required operating system.
 type Requires struct {
 	OS string `json:"os,omitempty"`
+
+	// Resource ranges the submitter picked. A node needs at least each Min
+	// and at most each Max to run the job; 0 means no limit on that side.
+	// DiskBytes is free space where the agent unpacks jobs.
+	MinCPUs      int   `json:"min_cpus,omitempty"`
+	MaxCPUs      int   `json:"max_cpus,omitempty"`
+	MinMemBytes  int64 `json:"min_mem_bytes,omitempty"`
+	MaxMemBytes  int64 `json:"max_mem_bytes,omitempty"`
+	MinDiskBytes int64 `json:"min_disk_bytes,omitempty"`
+	MaxDiskBytes int64 `json:"max_disk_bytes,omitempty"`
+
+	// MaxOutputBytes is the most out/ may be when it comes back. relayd
+	// sets it to the submitter's pick, or to its own limit when there was
+	// none, so the agent knows the limit without asking. 0 on jobs from an
+	// older relayd, where the agent falls back to MaxBundleBytes.
+	MaxOutputBytes int64 `json:"max_output_bytes,omitempty"`
+
+	// Retries is how many more times a job that fails or times out is
+	// run again, on another machine when one fits. 0, the default, fails
+	// it the first time, so a broken script doesn't quietly run again.
+	Retries int `json:"retries,omitempty"`
+	// AvoidNodes lists the machines this job already failed on or lost.
+	// The scheduler places a retry elsewhere when any other machine fits,
+	// and only goes back to one of these when nothing else can run it.
+	// relayd keeps this list; it ignores one sent with a new job.
+	AvoidNodes []string `json:"avoid_nodes,omitempty"`
+}
+
+// Avoids reports whether the job already failed on, or lost, node id.
+func (r Requires) Avoids(id string) bool {
+	for _, n := range r.AvoidNodes {
+		if n == id {
+			return true
+		}
+	}
+	return false
+}
+
+// AvoidNode adds node id to the machines to avoid, once.
+func (r *Requires) AvoidNode(id string) {
+	if id != "" && !r.Avoids(id) {
+		r.AvoidNodes = append(r.AvoidNodes, id)
+	}
+}
+
+// CheckRanges reports what is wrong with the resource ranges, or nil.
+func (r Requires) CheckRanges() error {
+	for _, c := range []struct {
+		name     string
+		min, max int64
+	}{
+		{"cpus", int64(r.MinCPUs), int64(r.MaxCPUs)},
+		{"mem", r.MinMemBytes, r.MaxMemBytes},
+		{"disk", r.MinDiskBytes, r.MaxDiskBytes},
+	} {
+		if c.min < 0 || c.max < 0 {
+			return fmt.Errorf("%s range can't be negative", c.name)
+		}
+		if c.max != 0 && c.min > c.max {
+			return fmt.Errorf("%s minimum is bigger than its maximum", c.name)
+		}
+	}
+	if r.MaxOutputBytes < 0 {
+		return fmt.Errorf("max_output_bytes can't be negative")
+	}
+	return nil
+}
+
+// WantsResources reports whether the job asked for any CPU, memory or disk
+// minimum, which is when the scheduler prefers the smallest machine.
+func (r Requires) WantsResources() bool {
+	return r.MinCPUs > 0 || r.MinMemBytes > 0 || r.MinDiskBytes > 0
 }
 
 // Confirms node meets relay operating system requirements.

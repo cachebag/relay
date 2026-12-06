@@ -123,6 +123,10 @@ func newAgentWithDirs(schedulerURL, poolToken string, n store.Node, cacheDir, id
 func (a *Agent) UseSandbox(s *Sandbox) {
 	a.run = s.Run
 	a.node.Sandbox = true
+	// Tell the scheduler what one job really gets, so a job asking for 8
+	// cores isn't sent to an 8-core machine that caps it at 4.
+	a.node.JobCPUs = s.limits.CPUs
+	a.node.JobMemBytes = s.limits.MemBytes
 }
 
 // KeepWorkdir leaves job folders in place instead of deleting them, and
@@ -153,6 +157,9 @@ func (a *Agent) Tick(ctx context.Context) {
 			return
 		}
 	}
+
+	// Free disk changes as jobs come and go, so measure it every heartbeat.
+	a.node.DiskBytes = freeDisk(a.workRoot())
 
 	// Send the node heartbeat to the scheduler.
 	err := Send(ctx, a.client, a.schedulerURL, a.node, a.poolToken)
@@ -306,8 +313,8 @@ func (a *Agent) execute(ctx context.Context, job store.Job) {
 		switch path, size, err := packOutput(dir); {
 		case err != nil:
 			res.Stderr += fmt.Sprintf("relay: can't pack out/: %v\n", err)
-		case size > maxOutputBundleBytes:
-			res.Stderr += fmt.Sprintf("relay: out/ is %d MB, over the %d MB limit, files not returned\n", size>>20, maxOutputBundleBytes>>20)
+		case size > outputLimit(job):
+			res.Stderr += fmt.Sprintf("relay: out/ is %d MB, over the %d MB limit, files not returned\n", size>>20, outputLimit(job)>>20)
 			os.Remove(path)
 		case path != "":
 			outputPath = path

@@ -14,7 +14,20 @@ from relay.dash.theme import STATE_COLORS
 # How often the dashboard asks the scheduler for nodes and jobs.
 REFRESH_S = 2.0
 
-NODE_COLUMNS = ("ID", "HOST", "OWNER", "STATUS", "OS/ARCH", "CPU", "MEM", "SEEN")
+NODE_COLUMNS = (
+    "ID",
+    "HOST",
+    "OWNER",
+    "STATUS",
+    "OS/ARCH",
+    "CPU",
+    "MEM",
+    # What one job gets after the sandbox cap, and free disk: what relay
+    # submit's --cpus, --mem and --disk are matched against.
+    "PER JOB",
+    "DISK",
+    "SEEN",
+)
 JOB_COLUMNS = (
     "ID",
     "STATUS",
@@ -98,6 +111,8 @@ class NodesTable(LiveTable):
                         f"{n['os']}/{n['arch']}",
                         str(n.get("cpus", 0)),
                         f"{n.get('mem_bytes', 0) / 1e9:.1f}GB",
+                        nodes_cmd.per_job(n),
+                        nodes_cmd.free_disk(n),
                         human_ago(nodes_cmd.seconds_ago(n["last_seen"])),
                     ),
                 )

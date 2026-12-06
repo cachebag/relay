@@ -29,6 +29,27 @@ type Node struct {
 	LastSeen time.Time `json:"last_seen"`
 	// Sandbox is whether the node runs jobs inside a sandbox.
 	Sandbox bool `json:"sandbox"`
+	// DiskBytes is the free space where the agent unpacks jobs, refreshed
+	// on every heartbeat. 0 from an agent too old to report it.
+	DiskBytes int64 `json:"disk_bytes"`
+	// JobCPUs and JobMemBytes are the most one job gets on this node, when
+	// the sandbox caps it (half the machine by default). 0 means no cap, so
+	// a job can use all of CPUs and MemBytes.
+	JobCPUs     int   `json:"job_cpus,omitempty"`
+	JobMemBytes int64 `json:"job_mem_bytes,omitempty"`
+}
+
+// JobCapacity is the CPUs and memory one job can actually use on n: the
+// sandbox caps when it has them, the whole machine otherwise.
+func JobCapacity(n Node) (cpus int, memBytes int64) {
+	cpus, memBytes = n.CPUs, n.MemBytes
+	if n.JobCPUs > 0 && n.JobCPUs < cpus {
+		cpus = n.JobCPUs
+	}
+	if n.JobMemBytes > 0 && n.JobMemBytes < memBytes {
+		memBytes = n.JobMemBytes
+	}
+	return cpus, memBytes
 }
 
 // NodeTimeout is how long a node may go without a heartbeat before it is

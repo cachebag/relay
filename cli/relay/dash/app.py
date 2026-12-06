@@ -444,7 +444,14 @@ class DashApp(App[None]):
         if result is None:
             return
         self.notify(f"submitted {result['job']['id']}")
+        self.warn_never_fits(result["job"])
         self.refresh_data()
+
+    def warn_never_fits(self, job: dict) -> None:
+        """Say so when no machine in the pool could ever run the job."""
+        message = submit_cmd.never_fits_message(job)
+        if message:
+            self.notify(message, severity="warning", timeout=10)
 
     def next_target(self) -> None:
         self.target = TARGETS[(TARGETS.index(self.target) + 1) % len(TARGETS)]
@@ -480,6 +487,7 @@ class DashApp(App[None]):
             self.call_from_thread(self.redraw)
             return
         self.call_from_thread(self.notify, f"submitted {job['id']}")
+        self.call_from_thread(self.warn_never_fits, job)
         self.refresh_data()
 
     # -- job output -------------------------------------------------------

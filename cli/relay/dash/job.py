@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import ClassVar
 
 import httpx
+from rich.markup import escape
 from textual import work
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
@@ -86,6 +87,9 @@ class JobModal(ModalScreen[None]):
             # Keep the limit visible even after the job finishes.
             f"time limit {status_cmd.time_limit(job)}",
         ]
+        if job.get("waiting"):
+            # Why a queued job has no machine yet, so it doesn't look stuck.
+            lines.append(f"waiting    [$warning]{escape(job['waiting'])}[/]")
         if ran:
             lines.append(f"{'running' if state == 'running' else 'ran':<11}{ran}")
         # This modal already refreshes every two seconds, so the value below

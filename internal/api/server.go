@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"sort"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cachebag/relay/internal/credit"
+	"github.com/cachebag/relay/internal/scheduler"
 	"github.com/cachebag/relay/internal/store"
 )
 
@@ -30,6 +32,15 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok"))
+	})
+
+	// Tells the CLI how big job files may be on this scheduler, so it can
+	// refuse a folder before uploading it. Nothing secret, so no token.
+	mux.HandleFunc("GET /limits", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(struct {
+			MaxBundleBytes int64 `json:"max_bundle_bytes"`
+		}{cfg.maxBundle})
 	})
 
 	// Creates a new pool. Only the server admin can, so strangers can't make
@@ -336,7 +347,7 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 			Entry          string         `json:"entry"`
 		}
 
-		bundle, err := readJSONWithFile(w, r, "job", "bundle", &req)
+		bundle, err := readJSONWithFileMax(w, r, "job", "bundle", &req, cfg.maxBundle)
 		if errors.Is(err, errBundleTooBig) {
 			http.Error(w, "job "+err.Error(), http.StatusRequestEntityTooLarge)
 			return
@@ -395,6 +406,27 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 			return
 		}
 
+		// CPU, memory and disk ranges must make sense, and the job's own
+		// out/ limit can only be smaller than this scheduler's. No pick
+		// means this scheduler's limit, written on the job for the agent.
+		if err := req.Requires.CheckRanges(); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if req.Requires.MaxOutputBytes > cfg.maxBundle {
+			http.Error(w, "max_output_bytes is over this scheduler's limit of "+formatMB(cfg.maxBundle), http.StatusBadRequest)
+			return
+		}
+		if req.Requires.MaxOutputBytes == 0 {
+			req.Requires.MaxOutputBytes = cfg.maxBundle
+		}
+		if req.Requires.Retries < 0 || req.Requires.Retries > scheduler.MaxAttempts-1 {
+			http.Error(w, fmt.Sprintf("retries must be from 0 to %d", scheduler.MaxAttempts-1), http.StatusBadRequest)
+			return
+		}
+		// Machines to avoid are relay's own bookkeeping, not the submitter's.
+		req.Requires.AvoidNodes = nil
+
 		// Jobs default to one hour unless a timeout was supplied.
 		// Explicit zero, negative values, and values over 24 hours are invalid.
 		timeoutSeconds := store.DefaultJobTimeoutSeconds
@@ -442,14 +474,23 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 			return
 		}
 
+		// Warn when no machine in the pool, online or not, could ever run
+		// it. The job still queues, since a bigger machine may join later.
+		var warning string
+		if nodes, err := reg.List(r.Context()); err == nil {
+			warning = scheduler.NeverFits(j, nodes)
+		}
+
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		json.NewEncoder(w).Encode(struct {
-			ID     string          `json:"id"`
-			Status store.JobStatus `json:"status"`
+			ID      string          `json:"id"`
+			Status  store.JobStatus `json:"status"`
+			Warning string          `json:"warning,omitempty"`
 		}{
-			ID:     j.ID,
-			Status: j.Status,
+			ID:      j.ID,
+			Status:  j.Status,
+			Warning: warning,
 		})
 	})
 
@@ -515,12 +556,22 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 				position++
 			}
 
+			// Why no machine has it yet, when none in the pool fits. Empty
+			// when it's only waiting its turn.
+			nodes, err := reg.List(r.Context())
+			if err != nil {
+				http.Error(w, "store error", http.StatusInternalServerError)
+				return
+			}
+			waiting := scheduler.WaitReason(j, nodes, time.Now().UTC())
+
 			type jobView struct {
 				store.Job
-				Position int `json:"position"`
+				Position int    `json:"position"`
+				Waiting  string `json:"waiting,omitempty"`
 			}
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(jobView{Job: j, Position: position})
+			json.NewEncoder(w).Encode(jobView{Job: j, Position: position, Waiting: waiting})
 			return
 		}
 
@@ -674,7 +725,7 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 		if !isMultipart(r) {
 			r.Body = http.MaxBytesReader(w, r.Body, maxResultBytes)
 		}
-		output, err := readJSONWithFile(w, r, "result", "output", &req)
+		output, err := readJSONWithFileMax(w, r, "result", "output", &req, cfg.maxBundle)
 		if errors.Is(err, errBundleTooBig) {
 			http.Error(w, "output "+err.Error(), http.StatusRequestEntityTooLarge)
 			return
@@ -746,6 +797,26 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 		j.ExitCode = *req.ExitCode
 		j.Stdout = req.Stdout
 		j.Stderr = req.Stderr
+
+		// A job that asked for retries runs again after a failure or time
+		// out, on another machine when one fits, until its retries or the
+		// attempt cap run out. The failed attempt's output stays on the job
+		// until the next one reports, and only the run that ends it is billed.
+		if j.ExitCode != 0 && j.Attempts <= j.Requires.Retries && j.Attempts < scheduler.MaxAttempts {
+			failedOn := j.NodeID
+			j.Requires.AvoidNode(failedOn)
+			j.Status = store.JobQueued
+			j.NodeID = ""
+			j.StartedAt = nil
+			j.FinishedAt = nil
+			if err := jobs.Update(r.Context(), j); err != nil {
+				http.Error(w, "store error", http.StatusInternalServerError)
+				return
+			}
+			log.Printf("job %s failed on %s (exit %d, attempt %d), retrying on another machine", j.ID, failedOn, j.ExitCode, j.Attempts)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		if j.ExitCode == 0 {
 			j.Status = store.JobDone
 		} else {

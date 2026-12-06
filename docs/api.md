@@ -55,6 +55,34 @@ Body:
 ok
 ```
 
+## Get File Limits
+
+### GET /limits
+
+Says how big job files may be on this relayd, so the CLI can refuse a folder before uploading it. Whoever runs relayd picks the limit with `--max-files-mb` (default `50`). No token is needed.
+
+#### Request
+
+```http
+GET /limits
+```
+
+#### Success Response
+
+Status:
+
+```text
+200 OK
+```
+
+Body:
+
+```json
+{"max_bundle_bytes": 52428800}
+```
+
+`max_bundle_bytes` caps both a job's files and the `out/` folder it sends back, as gzipped tars.
+
 ## Create a Pool
 
 ### POST /pools
@@ -462,6 +490,8 @@ Example body:
 | `mem_bytes` | Amount of memory available in bytes |
 | `owner` | Name of the person who earns credits for this node's online time |
 | `sandbox` | `true` when the node runs jobs inside a bubblewrap sandbox. Optional, `false` when left out |
+| `disk_bytes` | Free disk space, in bytes, where the agent unpacks jobs. Sent on every heartbeat. Optional, `0` when left out |
+| `job_cpus`, `job_mem_bytes` | The most one job gets on this node when the sandbox caps it (`--job-cpus`, `--job-memory-mb`; half the machine by default). Optional, left out when jobs aren't capped |
 | `pool_token` | Secret join token belonging to the node's pool |
 
 The `id` field is required.
@@ -564,6 +594,7 @@ Example response:
     "arch": "amd64",
     "cpus": 4,
     "mem_bytes": 8000000000,
+    "disk_bytes": 120000000000,
     "pool_id": "pool-id",
     "owner": "akrm",
     "last_seen": "2026-09-19T12:00:00Z",
@@ -762,12 +793,20 @@ Example body:
 | --- | --- |
 | `command` | Command and arguments to execute. Must contain at least one value |
 | `submitter` | Name of the person submitting the job. Cannot be empty or whitespace |
-| `requires` | Optional. `{"os": "linux"}`, `darwin` or `windows`. When set, the job only runs on a node with that OS |
+| `requires` | Optional. `{"os": "linux"}`, `darwin` or `windows`. When set, the job only runs on a node with that OS. Can also hold the resource ranges and output limit below |
+| `requires.min_cpus`, `requires.max_cpus` | Optional. CPU cores the job gets on the node, at least and at most: the node's `job_cpus` when it caps jobs, its `cpus` otherwise |
+| `requires.min_mem_bytes`, `requires.max_mem_bytes` | Optional. Memory the job gets on the node, in bytes: the node's `job_mem_bytes` when it caps jobs, its `mem_bytes` otherwise |
+| `requires.min_disk_bytes`, `requires.max_disk_bytes` | Optional. Free disk the node must have, in bytes. A node that doesn't report `disk_bytes` never meets a minimum |
+| `requires.retries` | Optional. `0` to `2`. How many more times to run the job after it fails or times out, on another machine when one fits. `0`, the default, fails it the first time |
+| `requires.avoid_nodes` | Set by relayd, ignored on a new job. The nodes this job failed on or was lost from |
+| `requires.max_output_bytes` | Optional. The most `out/` may be when it comes back, at most this relayd's limit. relayd fills in its own limit when it is left out |
 | `timeout_seconds` | Optional integer execution limit per attempt, from `1` to `86400` seconds (24 hours). Defaults to `3600` seconds (1 hour) if omitted |
+
+For each range, `0` or leaving it out means no limit on that side. The job only goes to an online node inside every range. Among the least busy of those, a job with any minimum goes to the smallest machine (fewest CPUs, then least memory, then least free disk), so big machines stay free for jobs that need them. When no online node fits, the job stays `queued`.
 
 #### Sending files with the job
 
-A job can carry its own files: a script or a whole folder, up to 50 MB as a gzipped tar. Send the request as a multipart form instead of JSON, with the JSON above in a part named `job` and the tar in a part named `bundle`:
+A job can carry its own files: a script or a whole folder, up to this relayd's limit as a gzipped tar (50 MB unless its owner changed it; see `GET /limits`). Send the request as a multipart form instead of JSON, with the JSON above in a part named `job` and the tar in a part named `bundle`:
 
 ```http
 POST /jobs
@@ -817,6 +856,16 @@ Example response:
 }
 ```
 
+When no machine in the pool, online or offline, could ever run the job (its OS or resource ranges rule all of them out, or the pool has no machines yet), the response also has a `warning` saying which check failed, with the closest machine for scale. The job is queued anyway, since a machine that fits may join later. `relay submit` prints it to stderr and the dashboard shows it as a warning.
+
+```json
+{
+  "id": "40ca4109f082",
+  "status": "queued",
+  "warning": "no machine gives a job 16 cores (most: 8 cores on desk)"
+}
+```
+
 The created job is stored with the authenticated pool ID and submitter name.
 
 The scheduler can only assign the job to an online node belonging to the same pool.
@@ -829,6 +878,8 @@ If the JSON request is malformed, the command is empty (and there is no bundle),
 400 Bad Request
 ```
 
+The same status, with a message, when a resource range is negative or its minimum is bigger than its maximum, when `requires.max_output_bytes` is negative or over this relayd's limit, or when `requires.retries` is not `0` to `2`.
+
 With a bundle, the same status and a message saying which: the bundle is not a gzipped tar, `entry` is not in it, `entry` is not a relative path inside it, no `entry` was given and the tar has no `run.sh`, `run.ps1` or `run.cmd`, or `entry` was given without a bundle.
 
 If the authorization header is missing, is not a Bearer token, or contains an unknown pool join token:
@@ -837,7 +888,7 @@ If the authorization header is missing, is not a Bearer token, or contains an un
 403 Forbidden
 ```
 
-If the bundle is bigger than 50 MB:
+If the bundle is bigger than this relayd's limit, the message names the limit:
 
 ```text
 413 Request Entity Too Large
@@ -927,7 +978,7 @@ A job that was sent with files also shows them. `entry` is the file the node run
 
 `submitter` records the name provided by the user who created the job.
 
-`requires` is the OS the submitter asked for, or `{}` if any OS will do.
+`requires` is the OS and resource ranges the submitter asked for, plus `max_output_bytes`, the most `out/` may be when it comes back. Jobs from before resource ranges may show `{}`.
 
 `node_id` is the node the scheduler assigned the job to, or empty while the job is queued.
 
@@ -936,6 +987,8 @@ A job that was sent with files also shows them. `entry` is the file the node run
 Queued jobs are ordered by their submitter's credit balance in the pool, highest first. Jobs from submitters with the same balance stay in `created_at` order, and a submitter with no ledger entries has a balance of `0`. `position` is the zero-based place of a queued job in that order; it counts only queued jobs in the same pool, so the first queued job has `position` `0`. It is absent once the job is assigned or finished. `relay status` shows it as `queued (N queued ahead)`.
 
 When all eligible nodes are busy, jobs stay queued until a node is free. Assigned and running jobs do not count toward `position`.
+
+A queued job that no online machine in its pool can run also has `waiting`, the first check every machine failed: no machines in the pool, none online, none with the job's OS, or none inside one of its resource ranges, with the closest machine for scale, such as `no online machine gives a job 8 GB of memory (most: 4 GB of memory on akrm-laptop)`. CPUs and memory are what one job gets on a node (`job_cpus` and `job_mem_bytes` when the sandbox caps it). `waiting` is absent when a machine fits and the job is only waiting its turn. `relay status` and the dashboard's job view show it.
 
 `timeout_seconds` is the maximum time an agent may spend executing a single
 attempt. It is always included in job responses, and defaults to `3600` for
@@ -949,6 +1002,8 @@ If a node stops heartbeating for 30 seconds while holding an `assigned` or `runn
 The next scheduling attempt can only place the job onto another node belonging to the same pool.
 
 After three unsuccessful placements due to node loss, the job is marked `failed` instead of being requeued.
+
+The lost node goes on the job's `requires.avoid_nodes`, and so does a node a job with retries failed on (see below). The scheduler places the job on any other node that fits first, and goes back to an avoided one only when nothing else can run it.
 
 Jobs created before pool ownership was introduced may have empty `pool_id` and `submitter` fields.
 
@@ -1128,7 +1183,7 @@ The body may be at most 16 MiB.
 
 #### Sending the job's output files
 
-If the job wrote anything to `out/` in its folder, the node sends the result as a multipart form instead: the JSON above in a part named `result` and a gzipped tar of `out/` in a part named `output`, at most 50 MB. The tar's paths are relative to `out/`, so `out/result.csv` is `result.csv`. The scheduler stores the tar beside the job's input bundle, records its size as `output_bytes`, and lists its files as `output_files` on the job.
+If the job wrote anything to `out/` in its folder, the node sends the result as a multipart form instead: the JSON above in a part named `result` and a gzipped tar of `out/` in a part named `output`, at most this relayd's limit (50 MB unless its owner changed it). The agent leaves `out/` behind when it is over the job's `requires.max_output_bytes`. The tar's paths are relative to `out/`, so `out/result.csv` is `result.csv`. The scheduler stores the tar beside the job's input bundle, records its size as `output_bytes`, and lists its files as `output_files` on the job.
 
 #### Success Response
 
@@ -1140,7 +1195,7 @@ Status:
 
 The result was accepted and stored.
 
-The job is marked `done` if `exit_code` is 0, otherwise `failed`.
+The job is marked `done` if `exit_code` is 0, otherwise `failed`. A job submitted with `requires.retries` that fails or times out goes back to `queued` instead, while it has retries left and is under the 3-placement cap: the node goes on `requires.avoid_nodes`, `stdout`, `stderr` and `exit_code` keep the failed attempt's until the next one reports, and only the attempt that finishes the job is billed.
 
 No response body is returned.
 
@@ -1164,7 +1219,7 @@ If the requested job does not exist:
 404 Not Found
 ```
 
-If the request body is larger than 16 MiB, or the output tar is larger than 50 MB:
+If the request body is larger than 16 MiB, or the output tar is larger than this relayd's limit:
 
 ```text
 413 Request Entity Too Large
