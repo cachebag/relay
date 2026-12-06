@@ -23,7 +23,6 @@ from tests.test_dash_app import (
 )
 
 GB = 1 << 30
-NOW = datetime.now(UTC).isoformat()
 MINI = {
     "id": "n1",
     "hostname": "mini",
@@ -34,7 +33,7 @@ MINI = {
     "job_cpus": 4,
     "job_mem_bytes": 8 * GB,
     "disk_bytes": 100 * GB,
-    "last_seen": NOW,
+    "last_seen": "2026-01-01T00:00:00+00:00",
 }
 RIG = {
     **MINI,
@@ -80,16 +79,18 @@ def test_gpu_flag_goes_in_requires():
 
 
 def test_machine_lines_mark_who_fits():
-    fits, lacks = machine_lines([RIG, MINI], {"gpu": True}, ANY_MACHINE).split("\n")
+    # A node counts as online for 30 seconds after its last heartbeat.
+    now = datetime.now(UTC).isoformat()
+    rig, mini = {**RIG, "last_seen": now}, {**MINI, "last_seen": now}
+    fits, lacks = machine_lines([rig, mini], {"gpu": True}, ANY_MACHINE).split("\n")
     assert "✓" in fits and "NVIDIA GeForce RTX 3060" in fits
     assert "✗" in lacks and "no GPU" in lacks
 
     # With a machine picked, the others are no longer candidates.
-    rig, mini = machine_lines([RIG, MINI], {}, "n1").split("\n")
-    assert "✓" not in rig and "✓" in mini
+    other, picked = machine_lines([rig, mini], {}, "n1").split("\n")
+    assert "✓" not in other and "✓" in picked
 
-    old = {**MINI, "last_seen": "2026-01-01T00:00:00+00:00"}
-    assert "offline, the job waits" in machine_lines([old], {}, ANY_MACHINE)
+    assert "offline, the job waits" in machine_lines([MINI], {}, ANY_MACHINE)
     assert machine_lines([], {}, ANY_MACHINE) == "no machines in this pool yet"
 
 
