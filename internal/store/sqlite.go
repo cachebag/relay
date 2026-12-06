@@ -43,7 +43,8 @@ func NewSQLite(path string) (*SQLite, error) {
 		sandbox   INTEGER NOT NULL DEFAULT 0,
 		disk_bytes INTEGER NOT NULL DEFAULT 0,
 		job_cpus INTEGER NOT NULL DEFAULT 0,
-		job_mem_bytes INTEGER NOT NULL DEFAULT 0
+		job_mem_bytes INTEGER NOT NULL DEFAULT 0,
+		gpu TEXT NOT NULL DEFAULT ''
 	)`)
 	if err != nil {
 		db.Close()
@@ -56,6 +57,7 @@ func NewSQLite(path string) (*SQLite, error) {
 	_, _ = db.Exec(`ALTER TABLE nodes ADD COLUMN disk_bytes INTEGER NOT NULL DEFAULT 0`)
 	_, _ = db.Exec(`ALTER TABLE nodes ADD COLUMN job_cpus INTEGER NOT NULL DEFAULT 0`)
 	_, _ = db.Exec(`ALTER TABLE nodes ADD COLUMN job_mem_bytes INTEGER NOT NULL DEFAULT 0`)
+	_, _ = db.Exec(`ALTER TABLE nodes ADD COLUMN gpu TEXT NOT NULL DEFAULT ''`)
 
 	// Machines a pool admin removed. One row per (pool, node), so removing
 	// the same machine twice keeps a single tombstone.
@@ -118,8 +120,8 @@ func (s *SQLite) Backup(ctx context.Context, destPath string) error {
 
 func (s *SQLite) Upsert(_ context.Context, n Node) error {
 	result, err := s.db.Exec(
-		`INSERT INTO nodes (id, hostname, os, arch, cpus, mem_bytes, last_seen, pool_id, owner, sandbox, disk_bytes, job_cpus, job_mem_bytes)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`INSERT INTO nodes (id, hostname, os, arch, cpus, mem_bytes, last_seen, pool_id, owner, sandbox, disk_bytes, job_cpus, job_mem_bytes, gpu)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(id) DO UPDATE SET
 		   hostname=excluded.hostname,
 		   os=excluded.os,
@@ -132,9 +134,10 @@ func (s *SQLite) Upsert(_ context.Context, n Node) error {
 		   sandbox=excluded.sandbox,
 		   disk_bytes=excluded.disk_bytes,
 		   job_cpus=excluded.job_cpus,
-		   job_mem_bytes=excluded.job_mem_bytes
+		   job_mem_bytes=excluded.job_mem_bytes,
+		   gpu=excluded.gpu
 		 WHERE nodes.pool_id=excluded.pool_id`,
-		n.ID, n.Hostname, n.OS, n.Arch, n.CPUs, n.MemBytes, n.LastSeen.Unix(), n.PoolID, n.Owner, n.Sandbox, n.DiskBytes, n.JobCPUs, n.JobMemBytes,
+		n.ID, n.Hostname, n.OS, n.Arch, n.CPUs, n.MemBytes, n.LastSeen.Unix(), n.PoolID, n.Owner, n.Sandbox, n.DiskBytes, n.JobCPUs, n.JobMemBytes, n.GPU,
 	)
 	if err != nil {
 		return err
@@ -150,7 +153,7 @@ func (s *SQLite) Upsert(_ context.Context, n Node) error {
 }
 
 func (s *SQLite) List(_ context.Context) ([]Node, error) {
-	rows, err := s.db.Query(`SELECT id, hostname, os, arch, cpus, mem_bytes, last_seen, pool_id, owner, sandbox, disk_bytes, job_cpus, job_mem_bytes FROM nodes ORDER BY hostname, id`)
+	rows, err := s.db.Query(`SELECT id, hostname, os, arch, cpus, mem_bytes, last_seen, pool_id, owner, sandbox, disk_bytes, job_cpus, job_mem_bytes, gpu FROM nodes ORDER BY hostname, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +163,7 @@ func (s *SQLite) List(_ context.Context) ([]Node, error) {
 	for rows.Next() {
 		var n Node
 		var sec int64
-		if err := rows.Scan(&n.ID, &n.Hostname, &n.OS, &n.Arch, &n.CPUs, &n.MemBytes, &sec, &n.PoolID, &n.Owner, &n.Sandbox, &n.DiskBytes, &n.JobCPUs, &n.JobMemBytes); err != nil {
+		if err := rows.Scan(&n.ID, &n.Hostname, &n.OS, &n.Arch, &n.CPUs, &n.MemBytes, &sec, &n.PoolID, &n.Owner, &n.Sandbox, &n.DiskBytes, &n.JobCPUs, &n.JobMemBytes, &n.GPU); err != nil {
 			return nil, err
 		}
 		n.LastSeen = time.Unix(sec, 0).UTC()

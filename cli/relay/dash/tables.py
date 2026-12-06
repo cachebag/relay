@@ -26,6 +26,7 @@ NODE_COLUMNS = (
     # submit's --cpus, --mem and --disk are matched against.
     "PER JOB",
     "DISK",
+    "GPU",
     "SEEN",
 )
 JOB_COLUMNS = (
@@ -113,6 +114,7 @@ class NodesTable(LiveTable):
                         f"{n.get('mem_bytes', 0) / 1e9:.1f}GB",
                         nodes_cmd.per_job(n),
                         nodes_cmd.free_disk(n),
+                        nodes_cmd.gpu(n),
                         human_ago(nodes_cmd.seconds_ago(n["last_seen"])),
                     ),
                 )

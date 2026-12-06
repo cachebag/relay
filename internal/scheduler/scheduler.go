@@ -53,10 +53,15 @@ func New(nodes store.Registry, jobs store.JobStore, credits *credit.Earner, ledg
 	}
 }
 
-// nodeFits reports whether a node satisfies a job's requirements. Only the
-// OS for now; the approved-job-types ticket extends it.
+// nodeFits reports whether a node satisfies a job's requirements.
 func nodeFits(n store.Node, j store.Job) bool {
 	if j.Requires.OS != "" && n.OS != j.Requires.OS {
+		return false
+	}
+	if j.Requires.NodeID != "" && n.ID != j.Requires.NodeID {
+		return false
+	}
+	if j.Requires.GPU && n.GPU == "" {
 		return false
 	}
 	if !fitsResources(n, j.Requires) {

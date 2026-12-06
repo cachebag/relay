@@ -38,6 +38,12 @@ type Requires struct {
 	MinDiskBytes int64 `json:"min_disk_bytes,omitempty"`
 	MaxDiskBytes int64 `json:"max_disk_bytes,omitempty"`
 
+	// GPU asks for a node that reported a graphics card.
+	GPU bool `json:"gpu,omitempty"`
+	// NodeID pins the job to one node, which still has to meet everything
+	// else asked for. The job waits for that node rather than run elsewhere.
+	NodeID string `json:"node_id,omitempty"`
+
 	// MaxOutputBytes is the most out/ may be when it comes back. relayd
 	// sets it to the submitter's pick, or to its own limit when there was
 	// none, so the agent knows the limit without asking. 0 on jobs from an

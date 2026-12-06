@@ -427,6 +427,21 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 		// Machines to avoid are relay's own bookkeeping, not the submitter's.
 		req.Requires.AvoidNodes = nil
 
+		nodes, err := reg.List(r.Context())
+		if err != nil {
+			http.Error(w, "store error", http.StatusInternalServerError)
+			return
+		}
+		// A picked machine has to be able to run the job. Waiting for a
+		// bigger machine to join makes no sense when only this one will do.
+		if req.Requires.NodeID != "" {
+			pinned := store.Job{PoolID: p.ID, Requires: req.Requires}
+			if why := scheduler.NeverFits(pinned, nodes); why != "" {
+				http.Error(w, "can't run on the machine you picked: "+why, http.StatusBadRequest)
+				return
+			}
+		}
+
 		// Jobs default to one hour unless a timeout was supplied.
 		// Explicit zero, negative values, and values over 24 hours are invalid.
 		timeoutSeconds := store.DefaultJobTimeoutSeconds
@@ -476,10 +491,7 @@ func NewHandler(reg store.Registry, pools store.PoolStore, jobs store.JobStore, 
 
 		// Warn when no machine in the pool, online or not, could ever run
 		// it. The job still queues, since a bigger machine may join later.
-		var warning string
-		if nodes, err := reg.List(r.Context()); err == nil {
-			warning = scheduler.NeverFits(j, nodes)
-		}
+		warning := scheduler.NeverFits(j, nodes)
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)

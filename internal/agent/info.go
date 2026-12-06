@@ -9,7 +9,7 @@ import (
 )
 
 // Collects and returns system information such as Hostname, OS,
-// CPU Architecture, CPU Count, and System Memory.
+// CPU Architecture, CPU Count, System Memory and GPU.
 // runtime.GOOS can either be "linux", "darwin", or "windows".
 // runtime.GOARCH can be "amd64" or "arm64".
 func Collect() (store.Node, error) {
@@ -28,5 +28,6 @@ func Collect() (store.Node, error) {
 		Arch:     runtime.GOARCH,
 		CPUs:     runtime.NumCPU(),
 		MemBytes: int64(vm.Total),
+		GPU:      detectGPU(),
 	}, nil
 }

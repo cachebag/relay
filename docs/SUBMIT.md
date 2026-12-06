@@ -164,6 +164,16 @@ relay submit --cpus 4-8 --mem 8G --disk 20G --dir ./crunch -- 10
 
 The job goes to an online machine inside every range, and when there's a choice, the smallest one, so big machines stay free for jobs that need them. If no online machine fits, the job waits in the queue until one does. On a Linux node with the sandbox, cores and memory mean what one job gets there, which is half the machine unless its owner changed it, so `--cpus 8` needs a 16-core machine with the default cap.
 
+Add `--gpu` for a job that needs a graphics card. It only goes to a machine with something in the GPU column of `relay nodes`, which agents fill in for NVIDIA cards (through `nvidia-smi`) and Apple silicon. On Linux the sandbox doesn't pass the card through yet, so a GPU job there needs a node contributing with `--no-sandbox`.
+
+`--node` runs the job on one machine, by hostname or ID, without that machine's owner having to approve it:
+
+```
+relay submit --node rig --gpu --dir ./train
+```
+
+The pick is on top of what the job needs, not instead of it: the machine still has to meet `--os`, `--cpus`, `--mem`, `--disk` and `--gpu`, and `relay submit` refuses the job with the reason when it can't. A picked machine that is busy or offline makes the job wait for it rather than run somewhere else. The dashboard's new-job screen has the same two picks, and lists every machine with what one job gets on it and whether it meets what you asked for.
+
 If nothing in the pool could ever run the job, even counting machines that are offline, `relay submit` warns right away, like `relay: warning: no machine gives a job 16 cores (most: 8 cores on desk); the job waits in the queue until a machine that fits joins`. While a job waits because no online machine fits, `relay status` says why on a second line:
 
 ```text

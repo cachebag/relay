@@ -11,6 +11,17 @@ without a pull request link their commit instead.
 
 ### Added
 
+- **Jobs can ask for a GPU and pick their machine.** `relay submit --gpu`
+  sends a job only to a node with a graphics card, which agents now report
+  as `gpu` for NVIDIA cards and Apple silicon and `relay nodes` shows in a
+  GPU column. `relay submit --node HOST_OR_ID` runs it on one machine with
+  no approval from its owner. The pick is on top of the job's needs: the
+  machine still has to meet `--os`, `--cpus`, `--mem`, `--disk` and
+  `--gpu`, the submit is refused with the reason when it can't, and the job
+  waits for that machine instead of running elsewhere. The dashboard's
+  new-job screen has both picks and lists every machine with what one job
+  gets on it and whether it meets what was asked for.
+  ([#230](https://github.com/cachebag/relay/pull/230))
 - **Jobs pick the machine size they need.** `relay submit --cpus 4-8
   --mem 8G --disk 20G`, or the new fields on the dashboard's new-job
   screen, send the job only to an online node inside every range, and to

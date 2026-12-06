@@ -19,6 +19,7 @@ from textual.suggester import Suggester
 from textual.widgets import Input, Label, Select, Static
 from textual.worker import get_current_worker
 
+from relay.commands import nodes as nodes_cmd
 from relay.commands import submit as submit_cmd
 from relay.dash import picker
 
@@ -26,6 +27,10 @@ TARGETS = ("any", "linux", "darwin", "windows")
 # relay submit --retries: how many more times a job that fails or times out
 # runs, on another machine when one fits. A job is placed at most 3 times.
 RETRIES = (("no retries", "0"), ("1 retry", "1"), ("2 retries", "2"))
+GPU = (("not needed", "no"), ("needs a GPU", "yes"))
+# The machine picker's first choice: let the scheduler pick among those that
+# meet the job's needs.
+ANY_MACHINE = "any"
 # The preview stops counting here. A job's own folder is far smaller, and a
 # path typed one character at a time passes through ~ on the way.
 SCAN_LIMIT = 20_000
@@ -196,6 +201,34 @@ def parse_resources(fields: dict) -> dict:
     return submit_cmd.resource_requires(argparse.Namespace(**picked))
 
 
+def machine_lines(nodes: list[dict], requires: dict, picked: str) -> str:
+    """One line of markup per machine: what it has, and whether it meets
+    what the job needs. The picked machine is the only candidate, so the
+    others are dimmed."""
+    if not nodes:
+        return "no machines in this pool yet"
+    width = max(len(n.get("hostname") or n["id"]) for n in nodes)
+    lines = []
+    for n in nodes:
+        online = nodes_cmd.status(n["last_seen"]) == "online"
+        why = nodes_cmd.unfit(n, requires)
+        has = (
+            f"{escape(n.get('hostname') or n['id']):<{width}}  "
+            f"{n.get('os', '?')}/{n.get('arch', '?')}  "
+            f"{nodes_cmd.per_job(n)}  disk {nodes_cmd.free_disk(n)}  "
+            f"gpu {escape(nodes_cmd.gpu(n))}"
+        )
+        if picked != ANY_MACHINE and n["id"] != picked:
+            lines.append(f"[dim]  {has}[/]")
+        elif why:
+            lines.append(f"[$error]✗[/] [dim]{has}[/]  [$warning]{why}[/]")
+        elif not online:
+            lines.append(f"[$warning]·[/] {has}  [$warning]offline, the job waits[/]")
+        else:
+            lines.append(f"[$success]✓[/] {has}")
+    return "\n".join(lines)
+
+
 class NewJobModal(ModalScreen[dict | None]):
     """Dismisses with the submitted job, or None on cancel."""
 
@@ -205,10 +238,13 @@ class NewJobModal(ModalScreen[dict | None]):
         Binding("ctrl+f", "browse('file')", "Pick a script", priority=True),
     ]
 
-    def __init__(self, last: dict | None = None) -> None:
+    def __init__(
+        self, last: dict | None = None, nodes: list[dict] | None = None
+    ) -> None:
         super().__init__()
         # The dashboard remembers the last job's fields so a rerun is one key.
         self.last = last or {}
+        self.nodes = nodes or []
 
     def compose(self) -> ComposeResult:
         last = self.last
@@ -275,6 +311,31 @@ class NewJobModal(ModalScreen[dict | None]):
                             placeholder=placeholder,
                             id=f"job-{key.replace('_', '-')}",
                         )
+            # Picking a machine is on top of the needs above: the one picked
+            # still has to meet them, and the list below says which do.
+            machines = [("any machine that fits", ANY_MACHINE)] + [
+                (f"{n.get('hostname') or n['id']}  {n['id']}", n["id"])
+                for n in self.nodes
+            ]
+            picked = last.get("node", ANY_MACHINE)
+            if picked not in [value for _, value in machines]:
+                picked = ANY_MACHINE
+            with Horizontal(classes="row"):
+                with Vertical():
+                    yield Static("gpu", classes="label")
+                    yield Select(
+                        GPU,
+                        value=last.get("gpu", "no"),
+                        allow_blank=False,
+                        id="job-gpu",
+                    )
+                with Vertical():
+                    yield Static("machine", classes="label")
+                    yield Select(
+                        machines, value=picked, allow_blank=False, id="job-node"
+                    )
+            yield Static("machines, what one job gets on each", classes="label")
+            yield Static("", id="job-machines", classes="result")
             yield Label("", id="job-status", classes="result", markup=False)
             yield Static(
                 "enter send   tab complete   ctrl+o pick a folder   "
@@ -285,6 +346,7 @@ class NewJobModal(ModalScreen[dict | None]):
     def on_mount(self) -> None:
         self.query_one("#job-path", Input).focus()
         self.refresh_preview()
+        self.refresh_machines()
 
     def fields(self) -> dict:
         return {
@@ -294,6 +356,8 @@ class NewJobModal(ModalScreen[dict | None]):
             "target": str(self.query_one("#job-target", Select).value),
             "timeout": self.query_one("#job-timeout", Input).value.strip(),
             "retries": str(self.query_one("#job-retries", Select).value),
+            "gpu": str(self.query_one("#job-gpu", Select).value),
+            "node": str(self.query_one("#job-node", Select).value),
             **{
                 key: self.query_one(
                     f"#job-{key.replace('_', '-')}", Input
@@ -306,6 +370,32 @@ class NewJobModal(ModalScreen[dict | None]):
         status = self.query_one("#job-status", Label)
         status.update(msg)
         status.set_class(error, "failed")
+
+    def requires(self, f: dict) -> dict:
+        """The requires fields for everything picked about the machine, like
+        relay submit's --os, --cpus, --mem, --disk, --gpu and --node. Raises
+        ValueError naming the box that's wrong."""
+        out = parse_resources(f)
+        if f["target"] != "any":
+            out["os"] = f["target"]
+        if f["gpu"] == "yes":
+            out["gpu"] = True
+        if f["node"] != ANY_MACHINE:
+            out["node_id"] = f["node"]
+        return out
+
+    @on(Input.Changed, "#job-cpus, #job-mem, #job-disk")
+    @on(Select.Changed, "#job-target, #job-gpu, #job-node")
+    def refresh_machines(self) -> None:
+        f = self.fields()
+        try:
+            requires = self.requires(f)
+        except ValueError:
+            # A range still being typed: show the machines against the rest.
+            requires = self.requires({**f, "cpus": "", "mem": "", "disk": ""})
+        self.query_one("#job-machines", Static).update(
+            machine_lines(self.nodes, requires, f["node"])
+        )
 
     @on(Input.Changed, "#job-path, #job-entry")
     def refresh_preview(self) -> None:
@@ -382,7 +472,9 @@ class NewJobModal(ModalScreen[dict | None]):
                 self.say(str(exc).replace("--timeout", "time limit"), error=True)
                 return
         try:
-            resources = parse_resources(f)
+            resources = self.requires(f)
+            # send passes the OS on its own, as relay submit --os does.
+            resources.pop("os", None)
         except ValueError as exc:
             self.say(str(exc), error=True)
             return
