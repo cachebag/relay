@@ -7,3 +7,4 @@ __pycache__/
 dist/
 /.idea
 build/
+.DS_Store
