@@ -11,7 +11,7 @@ from pathlib import Path
 import httpx
 
 from relay import profile
-from relay.commands import logs, status
+from relay.commands import logs, nodes, status
 
 # The scheduler refuses a bigger bundle with 413, so say so before uploading.
 MAX_BUNDLE_BYTES = 50 * 1024 * 1024
@@ -125,8 +125,11 @@ def output_size(value: str) -> int:
 
 
 def resource_requires(args) -> dict:
-    """The requires fields for --cpus, --mem, --disk and --max-output."""
+    """The requires fields for --cpus, --mem, --disk, --gpu and
+    --max-output."""
     out = {}
+    if getattr(args, "gpu", False):
+        out["gpu"] = True
     for flag, (lo_key, hi_key) in {
         "cpus": ("min_cpus", "max_cpus"),
         "mem": ("min_mem_bytes", "max_mem_bytes"),
@@ -237,6 +240,18 @@ def register(sub) -> None:
         type=size_range,
         metavar="RANGE",
         help="free disk space the machine needs, e.g. 20G (plain numbers are GB)",
+    )
+    p.add_argument(
+        "--gpu",
+        action="store_true",
+        help="the machine needs a GPU (see the GPU column of relay nodes)",
+    )
+    # Picking a machine is on top of the needs above, not instead of them.
+    p.add_argument(
+        "--node",
+        metavar="HOST_OR_ID",
+        help="run on this machine only; it still has to meet --os, --cpus, "
+        "--mem, --disk and --gpu, and the job waits for it if it's busy or offline",
     )
     p.add_argument(
         "--max-output",
@@ -544,7 +559,15 @@ def run(args) -> None:
         print("relay: not logged in. Run 'relay login' first.", file=sys.stderr)
         sys.exit(1)
 
+    resources = resource_requires(args)
     try:
+        if getattr(args, "node", None):
+            rows = nodes.fetch(args.scheduler.rstrip("/"), token)
+            try:
+                resources["node_id"] = nodes.find(rows, args.node)["id"]
+            except ValueError as exc:
+                print(f"relay: {exc}", file=sys.stderr)
+                sys.exit(1)
         job = submit(
             args.scheduler,
             args.command,
@@ -554,7 +577,7 @@ def run(args) -> None:
             timeout_seconds=timeout_seconds,
             bundle=bundle,
             entry=entry,
-            resources=resource_requires(args),
+            resources=resources,
         )
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code == 403:

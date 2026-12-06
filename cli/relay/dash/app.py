@@ -438,7 +438,7 @@ class DashApp(App[None]):
 
     def action_new_job(self) -> None:
         if self.prof.get("pool_token"):
-            self.push_screen(NewJobModal(self.last_job), self.job_sent)
+            self.push_screen(NewJobModal(self.last_job, self.node_rows), self.job_sent)
 
     def job_sent(self, result: dict | None) -> None:
         if result is None:
