@@ -8,6 +8,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/cachebag/relay/internal/agent"
@@ -22,6 +25,7 @@ func runLeave(args []string, stdout, stderr io.Writer) int {
 
 	scheduler := fs.String("scheduler", schedulerDefault(), "scheduler base URL")
 	poolToken := fs.String("pool-token", poolTokenDefault(), "join token for the pool (or set RELAY_POOL_TOKEN)")
+	drainFirst := fs.Bool("drain", false, "let the running agent finish its current job and report it before leaving")
 
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -50,6 +54,13 @@ func runLeave(args []string, stdout, stderr io.Writer) int {
 	node.ID = id
 
 	client := &http.Client{Timeout: 5 * time.Second}
+	if *drainFirst {
+		interrupts := make(chan os.Signal, 2)
+		signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
+		defer signal.Stop(interrupts)
+		o := defaultDrainOpts(client, *scheduler, *poolToken, node.ID)
+		return drain(context.Background(), client, *scheduler, *poolToken, node, agent.ClearLocalData, interrupts, o, stdout, stderr)
+	}
 	return leave(context.Background(), client, *scheduler, *poolToken, node, agent.ClearLocalData, stdout, stderr)
 }
 

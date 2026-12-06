@@ -1,5 +1,6 @@
 """Manage independently running relay-agent processes for saved pools."""
 
+import hashlib
 import json
 import os
 import re
@@ -13,6 +14,8 @@ from relay import binaries, profile
 
 STARTUP_SECONDS = 10
 STOP_SECONDS = 10
+DRAIN_ACK_SECONDS = 25
+DRAIN_POLL_SECONDS = 0.2
 
 
 class ContributionError(RuntimeError):
@@ -248,6 +251,107 @@ def stop_all() -> list[dict]:
     if errors:
         raise ContributionError("could not stop every agent: " + "; ".join(errors))
     return stopped
+
+
+def _drain_request_path(token: str) -> Path:
+    identity_dir = _agent_cache_dir("pool").parents[1]
+    digest = hashlib.sha256(token.encode()).digest()[:8].hex()
+    return identity_dir / f"drain-{digest}"
+
+
+def _clear_drain(path: Path) -> None:
+    for p in (
+        path,
+        path.with_name(path.name + ".ack"),
+        path.with_name(path.name + ".tmp"),
+    ):
+        p.unlink(missing_ok=True)
+
+
+def _login_token(pool_id: str | None) -> str | None:
+    for login in profile.logins():
+        if pool_id and login.get("pool_id") == pool_id:
+            return login.get("pool_token")
+    return None
+
+
+def drain_stop(targets: list[tuple[dict, tuple[Path, Path]]], say=print) -> list[dict]:
+    stopped: list[dict] = []
+    waiting: list[tuple[dict, tuple[Path, Path], Path]] = []
+    for running, paths in targets:
+        token = _login_token(running.get("pool_id"))
+        if not token:
+            say(f"no saved login for {_label(running)}, so stopping it now")
+            stopped.append(_stop_running(running, paths))
+            continue
+        request = _drain_request_path(token)
+        try:
+            request.parent.mkdir(parents=True, exist_ok=True)
+            tmp = request.with_name(request.name + ".tmp")
+            tmp.write_text("stop", encoding="utf-8")
+            tmp.replace(request)
+        except OSError as exc:
+            say(f"can't ask {_label(running)} to drain ({exc}), so stopping it now")
+            stopped.append(_stop_running(running, paths))
+            continue
+        waiting.append((running, paths, request))
+        say(f"waiting for {_label(running)}'s running job to finish, then stopping")
+    if not waiting:
+        return stopped
+    say("press Ctrl+C twice to stop now instead (that ends the running jobs)")
+
+    started = time.monotonic()
+    presses = 0
+    while waiting:
+        try:
+            time.sleep(DRAIN_POLL_SECONDS)
+            for item in list(waiting):
+                running, paths, request = item
+                if not _pid_alive(running["pid"]):
+                    _clear_tracking(paths)
+                    _clear_drain(request)
+                    stopped.append(running)
+                    waiting.remove(item)
+                    continue
+                acked = request.with_name(request.name + ".ack").exists()
+                if not acked and time.monotonic() - started > DRAIN_ACK_SECONDS:
+                    _clear_drain(request)
+                    say(
+                        f"{_label(running)}'s relay-agent didn't answer the drain "
+                        "request (it may be older than --drain), so stopping it now"
+                    )
+                    stopped.append(_stop_running(running, paths))
+                    waiting.remove(item)
+        except KeyboardInterrupt:
+            presses += 1
+            if presses == 1:
+                say(
+                    "still waiting; press Ctrl+C again to stop now (that ends the running jobs)"
+                )
+                continue
+            say("stopping now")
+            for running, paths, request in waiting:
+                _clear_drain(request)
+                stopped.append(_stop_running(running, paths))
+            waiting = []
+    return stopped
+
+
+def _label(state: dict) -> str:
+    return state.get("pool_name") or state.get("pool_id") or "the agent"
+
+
+def drain_stop_pool(pool_id: str | None = None, say=print) -> list[dict]:
+    if pool_id is None:
+        pool_id = profile.load().get("pool_id")
+    if not pool_id:
+        return []
+    running, paths = _find_running(pool_id)
+    return drain_stop([(running, paths)], say) if running is not None else []
+
+
+def drain_stop_all(say=print) -> list[dict]:
+    return drain_stop(_running_with_paths(), say)
 
 
 def start(prof: dict, scheduler: str, sandbox: bool = True) -> tuple[int, Path]:

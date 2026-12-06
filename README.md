@@ -75,6 +75,7 @@ relay pool create my-pool
 | I want to... | Read |
 |---|---|
 | Lend my machine to a pool, or leave one | [docs/CONTRIBUTE.md](docs/CONTRIBUTE.md) |
+| Leave a pool after my running job finishes (`relay-agent leave --drain`) | [docs/CONTRIBUTE.md](docs/CONTRIBUTE.md#leave-a-pool) |
 | Install the CLI and run jobs | [docs/SUBMIT.md](docs/SUBMIT.md) |
 | Run a scheduler, create pools, rotate tokens | [docs/ADMIN.md](docs/ADMIN.md) |
 | Put my scheduler on the internet | [docs/TAILSCALE.md](docs/TAILSCALE.md) |

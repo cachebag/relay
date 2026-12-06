@@ -55,7 +55,12 @@ relay contribute status                   # all running pools, PIDs, and schedul
 relay contribute stop                     # stop only the current pool's agent
 relay contribute stop --pool <pool name>  # stop only the named pool's agent
 relay contribute stop --all               # stop all locally tracked agents
+relay contribute stop --drain             # finish the running job first (works with --pool and --all)
 ```
+
+With `--drain`, the agent stops taking new work, finishes and reports its
+running job, then stops. The machine stays in the pool, offline, the same as a
+plain stop. Press Ctrl+C twice to stop right away instead, which ends the job.
 
 Stopping an agent returns its current job to the queue once the scheduler sees
 the machine go offline, about 30 seconds later. Until then it still counts as
@@ -157,6 +162,8 @@ Stop the agent first (Ctrl-C), then run `leave` with the same scheduler and toke
 ```
 
 The machine disappears from `relay nodes` right away, any job it was running goes to another machine, and the agent deletes the files it kept on this machine. If the agent is still running, its next heartbeat joins the pool again.
+
+To let the running agent finish its current job first, leave it running and add `--drain`: it stops taking new work, reports the job's result, then leaves the pool and exits. Press Ctrl+C twice to leave right away instead, which puts the job back in the queue.
 
 ## Uninstall the agent
 

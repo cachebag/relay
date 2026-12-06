@@ -39,6 +39,15 @@ without a pull request link their commit instead.
   or **if it fails** on the dashboard's new-job screen, runs a job that fails or times out again, on a machine it hasn't failed
   on when one fits. A job lost to a machine going offline also avoids that
   machine next time. Only the attempt that finishes a job is billed.
+- **`relay-agent leave --drain`.** Run it while the agent is still running:
+  the agent stops taking new work, finishes its current job and reports the
+  result, then leaves the pool and exits. With no job running it leaves at
+  once. Pressing Ctrl+C twice leaves right away and puts the job back in the
+  queue without using an attempt. The 0.2.0 entry for `relay-agent leave`
+  listed `--drain` before it existed.
+- **`relay contribute stop --drain`.** Each agent finishes and reports its
+  running job before it stops, and stays in the pool like a plain stop.
+  Works with `--pool` and `--all`; Ctrl+C twice stops right away.
 
 ## [0.3.5] - 2026-11-29
 
