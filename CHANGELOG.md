@@ -9,6 +9,8 @@ without a pull request link their commit instead.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-06
+
 ### Added
 
 - **Jobs can ask for a GPU and pick their machine.** `relay submit --gpu`
@@ -29,36 +31,43 @@ without a pull request link their commit instead.
   fits waits in the queue. Agents now report free disk as `disk_bytes`
   and, with the sandbox, what one job gets as `job_cpus` and
   `job_mem_bytes`, so a job asking for 8 cores doesn't land on a machine
-  that caps it at 4.
+  that caps it at 4. ([#228](https://github.com/cachebag/relay/pull/228))
 - **The file size limit can be changed.** `relay scheduler start
   --max-files 200MB` (relayd `--max-files-mb`) replaces the 50 MB cap on
   job files and `out/`, and is remembered for later starts and `relay
   update`. `GET /limits` tells the CLI and the dashboard the limit before
   they upload. `relay submit --max-output 100MB` picks a smaller cap for
-  one job's `out/`.
+  one job's `out/`. ([#228](https://github.com/cachebag/relay/pull/228))
 - **A waiting job says why.** A queued job that no online machine fits
   gets `waiting` from `GET /jobs/{id}`, such as "no online machine gives a
   job 8 GB of memory (most: 4 GB of memory on akrm-laptop)", shown by
   `relay status` and the dashboard's job view.
+  ([#228](https://github.com/cachebag/relay/pull/228))
 - **`relay submit` warns when nothing could ever run the job.** When no
   machine in the pool, online or offline, fits, `POST /jobs` returns a
   `warning` that the CLI and the dashboard show. The job still queues.
+  ([#228](https://github.com/cachebag/relay/pull/228))
 - **`relay nodes` and the dashboard show PER JOB and DISK.** The cores and
   memory one job gets after the sandbox cap, and free disk, which is what
   `--cpus`, `--mem` and `--disk` are matched against.
+  ([#228](https://github.com/cachebag/relay/pull/228))
 - **Jobs can retry on another machine.** `relay submit --retries 1` or `2`,
-  or **if it fails** on the dashboard's new-job screen, runs a job that fails or times out again, on a machine it hasn't failed
-  on when one fits. A job lost to a machine going offline also avoids that
-  machine next time. Only the attempt that finishes a job is billed.
+  or **if it fails** on the dashboard's new-job screen, runs a job that
+  fails or times out again, on a machine it hasn't failed on when one
+  fits. A job lost to a machine going offline also avoids that machine
+  next time. Only the attempt that finishes a job is billed.
+  ([#228](https://github.com/cachebag/relay/pull/228))
 - **`relay-agent leave --drain`.** Run it while the agent is still running:
   the agent stops taking new work, finishes its current job and reports the
   result, then leaves the pool and exits. With no job running it leaves at
   once. Pressing Ctrl+C twice leaves right away and puts the job back in the
   queue without using an attempt. The 0.2.0 entry for `relay-agent leave`
   listed `--drain` before it existed.
+  ([#229](https://github.com/cachebag/relay/pull/229))
 - **`relay contribute stop --drain`.** Each agent finishes and reports its
   running job before it stops, and stays in the pool like a plain stop.
   Works with `--pool` and `--all`; Ctrl+C twice stops right away.
+  ([#229](https://github.com/cachebag/relay/pull/229))
 
 ## [0.3.5] - 2026-11-29
 
@@ -890,7 +899,8 @@ First release, published as the `v0.1.0-beta` pre-release. `v0.1.0` and
   ([#35](https://github.com/cachebag/relay/pull/35); this release was tagged
   from that PR's branch before it merged.)
 
-[Unreleased]: https://github.com/cachebag/relay/compare/v0.3.5...HEAD
+[Unreleased]: https://github.com/cachebag/relay/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/cachebag/relay/compare/v0.3.5...v0.4.0
 [0.3.5]: https://github.com/cachebag/relay/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/cachebag/relay/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/cachebag/relay/compare/v0.3.2...v0.3.3
