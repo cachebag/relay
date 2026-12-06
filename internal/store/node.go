@@ -37,6 +37,9 @@ type Node struct {
 	// a job can use all of CPUs and MemBytes.
 	JobCPUs     int   `json:"job_cpus,omitempty"`
 	JobMemBytes int64 `json:"job_mem_bytes,omitempty"`
+	// GPU names the node's graphics cards, comma separated. Empty when it
+	// has none the agent could find, or from an agent too old to look.
+	GPU string `json:"gpu,omitempty"`
 }
 
 // JobCapacity is the CPUs and memory one job can actually use on n: the

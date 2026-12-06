@@ -38,6 +38,17 @@ func whyNoFit(j store.Job, nodes []store.Node, online func(store.Node) bool) str
 		return "no machines in this pool yet"
 	}
 
+	r := j.Requires
+	if r.NodeID != "" {
+		left = keep(left, func(n store.Node) bool { return n.ID == r.NodeID })
+		if len(left) == 0 {
+			return "machine " + r.NodeID + " is not in this pool"
+		}
+		if online != nil && !online(left[0]) {
+			return name(left[0]) + " is offline"
+		}
+	}
+
 	where := "machine"
 	if online != nil {
 		left = keep(left, online)
@@ -47,11 +58,17 @@ func whyNoFit(j store.Job, nodes []store.Node, online func(store.Node) bool) str
 		where = "online machine"
 	}
 
-	r := j.Requires
 	if r.OS != "" {
 		left = keep(left, func(n store.Node) bool { return n.OS == r.OS })
 		if len(left) == 0 {
 			return "no " + strings.Replace(where, "machine", r.OS+" machine", 1)
+		}
+	}
+
+	if r.GPU {
+		left = keep(left, func(n store.Node) bool { return n.GPU != "" })
+		if len(left) == 0 {
+			return "no " + where + " has a GPU"
 		}
 	}
 
