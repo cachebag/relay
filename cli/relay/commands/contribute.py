@@ -38,6 +38,11 @@ def register(sub) -> None:
         help="pool name or ID (default: current login)",
     )
     target.add_argument("--all", action="store_true", help="stop agents for every pool")
+    stop_parser.add_argument(
+        "--drain",
+        action="store_true",
+        help="let each agent finish and report its running job before it stops",
+    )
     stop_parser.set_defaults(func=run_stop)
 
     status_parser = actions.add_parser(
@@ -121,6 +126,9 @@ def run_start(args) -> None:
 
 
 def run_stop(args) -> None:
+    if getattr(args, "drain", False):
+        run_drain_stop(args)
+        return
     # Use the current pool by default, or --all to stop every tracked agent.
     try:
         if getattr(args, "all", False):
@@ -143,6 +151,26 @@ def run_stop(args) -> None:
             print(
                 f"stopped contributing to {_pool_label(stopped)} (PID {stopped['pid']})"
             )
+
+
+def run_drain_stop(args) -> None:
+    try:
+        if getattr(args, "all", False):
+            stopped_agents = contribution.drain_stop_all()
+        else:
+            requested = getattr(args, "pool", None)
+            pool_id = (
+                _stop_pool_id(requested) if requested else profile.load().get("pool_id")
+            )
+            stopped_agents = contribution.drain_stop_pool(pool_id) if pool_id else []
+    except contribution.ContributionError as exc:
+        print(f"relay contribute stop: {exc}", file=sys.stderr)
+        raise SystemExit(1) from None
+
+    if not stopped_agents:
+        print("not contributing")
+    for stopped in stopped_agents:
+        print(f"stopped contributing to {_pool_label(stopped)} (PID {stopped['pid']})")
 
 
 def run_status(args) -> None:

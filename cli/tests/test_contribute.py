@@ -785,3 +785,146 @@ def test_cli_contribute_shows_agent_exit_line_verbatim(cfg, monkeypatch, capsys)
     assert exc.value.code == 1
     err_lines = capsys.readouterr().err.splitlines()
     assert err_lines[-1] == REMOVED_LINE
+
+
+def test_drain_request_file_matches_the_go_agent(cfg, tmp_path):
+    path = contribution._drain_request_path("tok")
+    assert path == tmp_path / "cache" / "relay" / "drain-1a7674eb4ee78df7"
+
+
+class FakeAgent:
+    def __init__(self, monkeypatch, ack=True, exits_after=3):
+        self.polls = 0
+        self.alive = True
+        self.ack = ack
+        self.exits_after = exits_after
+        self.request = contribution._drain_request_path("tok")
+        self.killed = []
+        self.seen = None
+        monkeypatch.setattr(contribution, "_pid_alive", lambda pid: self.alive)
+        monkeypatch.setattr(contribution.time, "sleep", self.sleep)
+        monkeypatch.setattr(contribution.os, "kill", self.kill)
+
+    def sleep(self, seconds):
+        self.polls += 1
+        if self.seen is None and self.request.exists():
+            self.seen = self.request.read_text(encoding="utf-8")
+        if self.ack and self.polls == 1:
+            self.request.with_name(self.request.name + ".ack").touch()
+        if self.exits_after and self.polls >= self.exits_after:
+            self.request.unlink(missing_ok=True)
+            self.alive = False
+
+    def kill(self, pid, sig):
+        self.killed.append(sig)
+        self.alive = False
+
+
+def test_stop_drain_waits_for_the_job(cfg, monkeypatch, capsys):
+    profile.save(SAVED)
+    tracked_agent(cfg)
+    agent = FakeAgent(monkeypatch)
+
+    stopped = contribution.drain_stop_pool("p1")
+
+    assert agent.seen == "stop"
+    assert agent.killed == []
+    assert [s["pid"] for s in stopped] == [4321]
+    assert not (cfg / "relay-agent.p1.pid").exists()
+    out = capsys.readouterr().out
+    assert "waiting for lab's running job to finish, then stopping" in out
+    assert "press Ctrl+C twice" in out
+
+
+def test_stop_drain_stops_an_old_agent_now(cfg, monkeypatch, capsys):
+    profile.save(SAVED)
+    tracked_agent(cfg)
+    agent = FakeAgent(monkeypatch, ack=False, exits_after=0)
+    monkeypatch.setattr(contribution, "DRAIN_ACK_SECONDS", 0)
+
+    contribution.drain_stop_pool("p1")
+
+    assert agent.killed, "the old agent wasn't stopped"
+    assert not agent.request.exists()
+    assert "didn't answer the drain request" in capsys.readouterr().out
+
+
+def test_stop_drain_second_ctrl_c_stops_now(cfg, monkeypatch, capsys):
+    profile.save(SAVED)
+    tracked_agent(cfg)
+    agent = FakeAgent(monkeypatch, exits_after=0)
+    presses = iter([KeyboardInterrupt, KeyboardInterrupt])
+
+    def sleep(seconds):
+        agent.sleep(seconds)
+        raise next(presses)
+
+    monkeypatch.setattr(contribution.time, "sleep", sleep)
+    contribution.drain_stop_pool("p1")
+
+    out = capsys.readouterr().out
+    assert "press Ctrl+C again to stop now" in out
+    assert "stopping now" in out
+    assert agent.killed
+    assert not agent.request.exists()
+
+
+def test_stop_drain_without_a_saved_login_stops_now(cfg, monkeypatch, capsys):
+    tracked_agent(cfg)
+    agent = FakeAgent(monkeypatch, exits_after=0)
+
+    contribution.drain_stop_pool("p1")
+
+    assert agent.killed
+    assert "no saved login for lab" in capsys.readouterr().out
+
+
+def test_stop_drain_all_waits_for_every_pool(cfg, monkeypatch):
+    profile.save(SAVED)
+    profile.save(SECOND)
+    tracked_agent(cfg, pid=1, pool_id="p1", pool_name="lab")
+    tracked_agent(cfg, pid=2, pool_id="p2", pool_name="second")
+    alive = {1: True, 2: True}
+    requests = {
+        "tok": contribution._drain_request_path("tok"),
+        "tok2": contribution._drain_request_path("tok2"),
+    }
+    polls = []
+
+    def sleep(seconds):
+        polls.append(1)
+        for path in requests.values():
+            if path.exists():
+                path.with_name(path.name + ".ack").touch()
+        if len(polls) == 2:
+            alive[1] = False
+        if len(polls) == 4:
+            alive[2] = False
+
+    monkeypatch.setattr(contribution, "_pid_alive", lambda pid: alive[pid])
+    monkeypatch.setattr(contribution.time, "sleep", sleep)
+    monkeypatch.setattr(contribution.os, "kill", lambda *a: pytest.fail("killed"))
+
+    stopped = contribution.drain_stop_all()
+
+    assert sorted(s["pid"] for s in stopped) == [1, 2]
+
+
+def test_contribute_stop_drain_flag(cfg, monkeypatch, capsys):
+    parser = argparse.ArgumentParser()
+    contribute.register(parser.add_subparsers(dest="command"))
+    called = []
+    monkeypatch.setattr(
+        contribution,
+        "drain_stop_all",
+        lambda: called.append("all") or [{"pid": 7, "pool_name": "lab"}],
+    )
+    monkeypatch.setattr(
+        contribution, "stop_all", lambda: pytest.fail("plain stop was used")
+    )
+
+    args = parser.parse_args(["contribute", "stop", "--drain", "--all"])
+    args.func(args)
+
+    assert called == ["all"]
+    assert "stopped contributing to lab (PID 7)" in capsys.readouterr().out
