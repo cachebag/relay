@@ -47,7 +47,7 @@ On Linux, install bubblewrap (`apt install bubblewrap` or `pacman -S bubblewrap`
 and jobs run in a sandbox that can't see your files or use the network.
 
 Use `relay contribute status` or `relay contribute stop` to manage the agent,
-or press **a** in `relay dash`. See [the contribution guide](docs/CONTRIBUTE.md)
+or press **a** in `relay dash`. See [the contribution guide](user_manual/CONTRIBUTE.md)
 for details.
 
 Alternatively, run the agent directly in the foreground:
@@ -66,7 +66,7 @@ relay submit --wait -- uname -n
 **Run a pool.** Start the scheduler in the background and create a pool. The admin token relayd prints on first start is saved for you:
 
 ```sh
-relay scheduler start      # --public for an address that works from anywhere, see docs/TAILSCALE.md
+relay scheduler start      # --public for an address that works from anywhere, see user_manual/TAILSCALE.md
 relay pool create my-pool
 ```
 
@@ -74,16 +74,16 @@ relay pool create my-pool
 
 | I want to... | Read |
 |---|---|
-| Lend my machine to a pool, or leave one | [docs/CONTRIBUTE.md](docs/CONTRIBUTE.md) |
-| Leave a pool after my running job finishes (`relay-agent leave --drain`) | [docs/CONTRIBUTE.md](docs/CONTRIBUTE.md#leave-a-pool) |
-| Install the CLI and run jobs | [docs/SUBMIT.md](docs/SUBMIT.md) |
-| Run a scheduler, create pools, rotate tokens | [docs/ADMIN.md](docs/ADMIN.md) |
-| Put my scheduler on the internet | [docs/TAILSCALE.md](docs/TAILSCALE.md) |
-| Use the HTTP API directly | [docs/api.md](docs/api.md) |
+| Lend my machine to a pool, or leave one | [user_manual/CONTRIBUTE.md](user_manual/CONTRIBUTE.md) |
+| Leave a pool after my running job finishes (`relay-agent leave --drain`) | [user_manual/CONTRIBUTE.md](user_manual/CONTRIBUTE.md#leave-a-pool) |
+| Install the CLI and run jobs | [user_manual/SUBMIT.md](user_manual/SUBMIT.md) |
+| Run a scheduler, create pools, rotate tokens | [user_manual/ADMIN.md](user_manual/ADMIN.md) |
+| Put my scheduler on the internet | [user_manual/TAILSCALE.md](user_manual/TAILSCALE.md) |
+| Use the HTTP API directly | [user_manual/api.md](user_manual/api.md) |
 
 # For developers
 
-Please read the [setup guide](docs/SETUP.md) to get your development environment setup.
+Please read the [setup guide](user_manual/SETUP.md) to get your development environment setup.
 
 ## Stack
 
