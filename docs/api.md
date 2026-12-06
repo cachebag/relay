@@ -492,6 +492,7 @@ Example body:
 | `sandbox` | `true` when the node runs jobs inside a bubblewrap sandbox. Optional, `false` when left out |
 | `disk_bytes` | Free disk space, in bytes, where the agent unpacks jobs. Sent on every heartbeat. Optional, `0` when left out |
 | `job_cpus`, `job_mem_bytes` | The most one job gets on this node when the sandbox caps it (`--job-cpus`, `--job-memory-mb`; half the machine by default). Optional, left out when jobs aren't capped |
+| `gpu` | The node's graphics cards by name, comma separated. Optional, left out when the agent found none |
 | `pool_token` | Secret join token belonging to the node's pool |
 
 The `id` field is required.
@@ -797,6 +798,8 @@ Example body:
 | `requires.min_cpus`, `requires.max_cpus` | Optional. CPU cores the job gets on the node, at least and at most: the node's `job_cpus` when it caps jobs, its `cpus` otherwise |
 | `requires.min_mem_bytes`, `requires.max_mem_bytes` | Optional. Memory the job gets on the node, in bytes: the node's `job_mem_bytes` when it caps jobs, its `mem_bytes` otherwise |
 | `requires.min_disk_bytes`, `requires.max_disk_bytes` | Optional. Free disk the node must have, in bytes. A node that doesn't report `disk_bytes` never meets a minimum |
+| `requires.gpu` | Optional. `true` sends the job only to a node that reported a `gpu` |
+| `requires.node_id` | Optional. Run on this node only. It still has to meet the rest of `requires`; `400` with the reason when it is not in the pool or never could |
 | `requires.retries` | Optional. `0` to `2`. How many more times to run the job after it fails or times out, on another machine when one fits. `0`, the default, fails it the first time |
 | `requires.avoid_nodes` | Set by relayd, ignored on a new job. The nodes this job failed on or was lost from |
 | `requires.max_output_bytes` | Optional. The most `out/` may be when it comes back, at most this relayd's limit. relayd fills in its own limit when it is left out |
