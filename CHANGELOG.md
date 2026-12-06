@@ -21,6 +21,7 @@ without a pull request link their commit instead.
   waits for that machine instead of running elsewhere. The dashboard's
   new-job screen has both picks and lists every machine with what one job
   gets on it and whether it meets what was asked for.
+  ([#230](https://github.com/cachebag/relay/pull/230))
 - **Jobs pick the machine size they need.** `relay submit --cpus 4-8
   --mem 8G --disk 20G`, or the new fields on the dashboard's new-job
   screen, send the job only to an online node inside every range, and to
